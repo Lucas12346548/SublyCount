@@ -1,5 +1,8 @@
 # Changements
 
+## Version 1.42.1
+1. Mise à jour automatique activée : cette version est signée. Installe la à la main une fois, les suivantes seront proposées dans le logiciel.
+
 ## Version 1.42.0
 1. Dans OBS, les chiffres défilent à chaque abonné en plus ou en moins, comme dans YouTube Studio.
 2. La source OBS se recharge seule après une mise à jour du logiciel.
