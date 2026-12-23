@@ -1,0 +1,32 @@
+name: Essai de la cle
+on:
+  push:
+    branches: [test-cle]
+jobs:
+  essai:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Creer la cle avec Windows PowerShell 5.1
+        shell: cmd
+        run: |
+          call essai\cle_sublycount.bat < nul
+          call essai\cle_sublycount.bat < nul
+      - name: Lire et verifier la cle avec PowerShell 7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $f = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'sublycount-cle-privee.pem'
+          $pem = Get-Content -Raw -LiteralPath $f
+          if (((Get-Clipboard -Raw) -replace '\s') -ne ($pem -replace '\s')) { throw 'presse papiers different' }
+          $cle = [Security.Cryptography.ECDsa]::Create()
+          $cle.ImportFromPem($pem)
+          if ($cle.KeySize -ne 256) { throw "taille $($cle.KeySize)" }
+          $octets = [byte[]](1..32)
+          $signature = $cle.SignData($octets, [Security.Cryptography.HashAlgorithmName]::SHA256)
+          $q = $cle.ExportParameters($false).Q
+          $publique = [Security.Cryptography.ECDsa]::Create()
+          $p = [Security.Cryptography.ECParameters]::new(); $p.Curve = [Security.Cryptography.ECCurve]::CreateFromFriendlyName('nistP256'); $p.Q = $q
+          $publique.ImportParameters($p)
+          if (-not $publique.VerifyData($octets, $signature, [Security.Cryptography.HashAlgorithmName]::SHA256)) { throw 'signature refusee' }
+          Write-Host 'CLE VALIDE'
