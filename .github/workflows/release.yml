@@ -42,8 +42,9 @@ jobs:
       - name: Tests du moteur, compilés ici et lancés sur Windows
         run: |
           cd installer
-          SUBLYCOUNT_PAYLOAD="$PWD/payload" cargo test --locked --no-run --target x86_64-pc-windows-gnu
-          cp target/x86_64-pc-windows-gnu/debug/deps/SublyCountSetup-*.exe ../dist/tests-moteur.exe
+          set -o pipefail
+          SUBLYCOUNT_PAYLOAD="$PWD/payload" cargo test --locked --no-run --target x86_64-pc-windows-gnu --message-format=json > /tmp/tests.json
+          cp "$(jq -r 'select(.profile.test == true and .executable != null) | .executable' /tmp/tests.json)" ../dist/tests-moteur.exe
       - uses: actions/upload-artifact@v4
         with:
           name: dist
