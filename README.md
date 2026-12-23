@@ -121,10 +121,11 @@ Une seule fois :
 
 À chaque version :
 
-1. Change le numéro dans `VERSION`, par exemple `1.42.0`.
-2. Envoie le changement, puis le tag : `git tag v1.42.0` et `git push origin v1.42.0`.
+1. Change le numéro dans `VERSION`, par exemple `1.43.0`.
+2. Ajoute les nouveautés dans `CHANGEMENTS.md`, sous `## Version 1.43.0`.
+3. Envoie le changement sur `main`. C'est tout.
 
-GitHub compile, teste sur Windows, puis publie `SublyCountSetup.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
+GitHub compile, teste sur Windows, puis publie tout seul `SublyCountSetup.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
 
 Pour signer aussi les `.exe` avec un certificat Windows, ajoute les secrets `SIGN_PFX_BASE64` (le fichier .pfx en base64) et `SIGN_PASSWORD`.
 

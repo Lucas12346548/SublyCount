@@ -1,9 +1,16 @@
-# À chaque tag v*, compile l'installateur, le teste sur un vrai Windows, puis publie la version.
+# À chaque changement du code sur main, compile l'installateur, le teste sur un vrai Windows,
+# puis publie la version du fichier VERSION si elle n'est pas encore dans les releases.
 name: Publication
 on:
   push:
+    branches: [main]
     tags: ['v*']
-  workflow_dispatch: # lance la compilation et les tests sans rien publier
+    paths: ['app/**', 'extension/**', 'installer/**', 'VERSION', 'CHANGEMENTS.md', 'build_installer.ps1', '.github/workflows/release.yml']
+  workflow_dispatch: # même chose, lancé à la main
+
+concurrency:
+  group: publication
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -65,7 +72,7 @@ jobs:
 
   publier:
     needs: tester
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -73,12 +80,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: dist, path: dist }
-      - name: GitHub Releases
+      - name: Publier si la version est nouvelle
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          version=$(tr -d '\r\n ' < VERSION)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "La version $version est déjà publiée."
+            exit 0
+          fi
           rm dist/tests-moteur.exe
           (cd dist && sha256sum -c SublyCountSetup.exe.sha256)
-          awk -v v="## Version ${GITHUB_REF_NAME#v}" '$0==v{p=1;next} /^## /{p=0} p' CHANGEMENTS.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "SublyCount ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          awk -v v="## Version $version" '$0==v{p=1;next} /^## /{p=0} p' CHANGEMENTS.md > notes.md
+          gh release create "v$version" dist/* --target "$GITHUB_SHA" --latest --title "SublyCount $version" --notes-file notes.md
