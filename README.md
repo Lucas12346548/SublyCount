@@ -8,35 +8,73 @@ Il lit le nombre exact de YouTube Studio dans ton navigateur, là où tu es déj
 
 SublyCount est un projet indépendant. Il n'est ni affilié ni approuvé par YouTube ou Google.
 
+![Le compteur en direct : les chiffres défilent à chaque nouvel abonné](images/demo-logiciel.gif)
+
+Les nombres de toutes les images sont fictifs. Les captures viennent d'un PC de test, la police change un peu sur Windows.
+
 ## Télécharger
 
-[Télécharge SublyCountSetup.exe dans la dernière version](https://github.com/Lucas12346548/SublyCount/releases/latest)
+**[Télécharger SublyCount, dernière version](https://github.com/Lucas12346548/SublyCount/releases/latest)**
 
-1. Lance le fichier et suis l'assistant. Aucun droit administrateur n'est demandé.
-2. Le programme n'est pas signé. Si Windows affiche "Windows a protégé votre ordinateur", vérifie que le fichier vient de cette page, clique sur "Informations complémentaires" puis "Exécuter quand même".
-3. Ouvre SublyCount, connecte ta chaîne, puis installe l'extension comme indiqué à l'écran.
-
-Windows 10 ou 11, 64 bits. Navigateur Brave, Chrome ou Edge. Pour vérifier le fichier, compare `Get-FileHash SublyCountSetup.exe` avec le fichier `.sha256` de la même page.
-
-![Le logiciel](images/logiciel.png)
+Windows 10 ou 11, 64 bits. Navigateur Brave, Chrome ou Edge.
 
 ## Ce que fait le logiciel
 
 1. Le nombre exact de tes abonnés, lu chaque seconde.
-2. Deux chaînes en même temps.
-3. Un lien par chaîne pour OBS et Streamlabs, sur fond transparent.
-4. Les chiffres défilent à chaque abonné en plus ou en moins.
-5. L'évolution et les nouveaux abonnés du jour.
+2. Deux chaînes, avec un bouton pour passer de l'une à l'autre.
+3. Les chiffres défilent quand le nombre change. Un +1 rouge apparaît quand tu gagnes un abonné.
+4. L'évolution du jour et les nouveaux abonnés du jour.
+5. Un lien par chaîne pour OBS et Streamlabs, sur fond transparent.
+6. Une image de compteur à mettre derrière le nombre dans ton stream.
+7. Une icône près de l'horloge pour ouvrir le logiciel, mettre OBS en pause ou quitter.
 
-![Dans OBS](images/animation-obs.gif)
+## Installation en images
 
-Les nombres de ces images sont fictifs.
+### 1. Installer
+
+Lance le fichier et suis l'assistant. Aucun droit administrateur n'est demandé.
+
+<img src="images/installateur.png" width="640" alt="Écran d'accueil de l'installateur">
+
+Le programme n'est pas signé. Si Windows affiche "Windows a protégé votre ordinateur", vérifie que le fichier vient de cette page, clique sur "Informations complémentaires" puis "Exécuter quand même". Quand la version contient un fichier `.sha256`, compare-le avec `Get-FileHash`.
+
+### 2. Connecter ta chaîne
+
+Clique sur "Connecter mon compte Google", puis choisis le navigateur où tu es déjà connecté à YouTube.
+
+<img src="images/accueil.png" width="49%" alt="Premier lancement du logiciel"> <img src="images/connexion.png" width="49%" alt="Choix du navigateur et de la chaîne">
+
+### 3. Ajouter l'extension
+
+Clique sur "Installer l'extension". Le logiciel t'indique les trois étapes, à faire une seule fois.
+
+<img src="images/installer-extension.png" width="640" alt="Les trois étapes pour ajouter l'extension">
+
+Le bouton de l'extension, dans ton navigateur, montre la liaison et le nombre lu.
+
+<img src="images/extension.png" width="340" alt="Fenêtre de l'extension">
 
 ## Dans OBS
 
 1. Clique sur "Liens OBS" dans SublyCount et copie le lien de ta chaîne.
 2. Ajoute une source Navigateur dans OBS et colle le lien.
 3. Mets 500 en largeur et 150 en hauteur.
+
+<img src="images/liens-obs.png" width="600" alt="Fenêtre Liens OBS">
+
+Le fond est transparent. Seuls les chiffres apparaissent sur ton stream :
+
+<img src="images/animation-obs.gif" width="500" alt="Les chiffres qui défilent dans OBS">
+
+Avec l'image du compteur : clique sur "Enregistrer l'image" dans "Liens OBS", ajoute-la comme source Image, puis place le nombre par-dessus.
+
+<img src="images/obs-compteur.gif" width="600" alt="Le nombre posé sur l'image du compteur">
+
+## Réglages
+
+Ouverture des pages au démarrage, pause de l'affichage dans OBS, état de tes deux comptes et de l'extension.
+
+<img src="images/reglages.png" width="640" alt="Écran des réglages">
 
 ## Bon à savoir
 
