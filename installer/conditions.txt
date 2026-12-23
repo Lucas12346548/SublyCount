@@ -1,0 +1,22 @@
+SublyCount est un logiciel libre et gratuit, publié sous licence MIT. Tu peux l'utiliser, le copier, le modifier et le partager en gardant la mention de licence.
+
+Ce que fait le logiciel
+SublyCount affiche le nombre d'abonnés que YouTube Studio montre dans ton navigateur, là où tu es déjà connecté. Il ne demande jamais ton mot de passe Google.
+
+Tes données
+Tout reste sur ton PC. Le logiciel n'envoie ni statistique, ni publicité, ni information sur toi. Tes réglages sont dans ton dossier utilisateur. Tu peux les garder ou les effacer à la désinstallation.
+
+Internet
+Le logiciel lit la page YouTube Studio par ton navigateur. Si la recherche de mises à jour est active, il consulte aussi la page des versions sur GitHub. Il demande ton accord avant d'installer une nouvelle version.
+
+Ta responsabilité
+Utilise SublyCount avec tes propres chaînes et respecte les règles de YouTube. Le nombre affiché dépend de la page YouTube Studio. Si YouTube change cette page, le compteur peut s'arrêter ou se tromper.
+
+Sans garantie
+Le logiciel est fourni tel quel, sans garantie. Ses auteurs ne sont pas responsables des dommages liés à son utilisation, dans les limites permises par la loi.
+
+Marques
+SublyCount n'est pas lié à YouTube ni à Google. YouTube est une marque de Google LLC.
+
+Composants
+L'installateur utilise Slint, Rust, zstd et les polices Noto Sans et Nunito. Leurs licences sont dans le dépôt du projet.

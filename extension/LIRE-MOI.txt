@@ -1,0 +1,13 @@
+SublyCount — Extension 2.15
+
+Installe cette extension dans ton Chrome/Brave déjà connecté.
+Utilise de préférence le dossier stable indiqué par SublyCount.
+Lorsqu’un compteur est détecté et associé, seul son onglet est déplacé
+dans une fenêtre dédiée, intégrable au logiciel. Les autres onglets restent en place.
+Vérifie que le menu de l’extension affiche 2.15.
+La session reste dans Chrome/Brave : aucun cookie ni mot de passe n’est transféré.
+
+Le logiciel la tient à jour tout seul.
+
+La liaison manuelle avec clé reçoit désormais les commandes d’intégration.
+Menu navigateur → Installer / vérifier l’extension affiche la version détectée.

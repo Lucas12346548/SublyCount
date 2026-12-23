@@ -1,0 +1,6 @@
+app/build/
+installer/payload/
+installer/target/
+dist/
+*.pem
+*.pfx

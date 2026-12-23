@@ -1,0 +1,2 @@
+L'installateur utilise Slint (https://slint.dev), Copyright SixtyFPS GmbH, sous licence Slint Royalty-free 2.0.
+Texte : https://slint.dev/terms-and-conditions

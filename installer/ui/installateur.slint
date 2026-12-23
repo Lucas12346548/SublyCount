@@ -1,0 +1,511 @@
+// Interface de l'installateur SublyCount. 960 x 540, composants vectoriels, aucune image de maquette.
+import "polices/texte.ttf";
+import "polices/gras.ttf";
+import "polices/marque.ttf";
+
+export enum Ecran { accueil, options, installation, fin, erreur, maintenance, desinstallation }
+
+// Logo réduit par le programme à la taille exacte en pixels, pour rester net à toutes les échelles.
+export global Logos {
+    out property <image> source: @image-url("images/logo.png");
+    in property <image> grand;
+    in property <image> moyen;
+    in property <image> bas;
+    in property <image> barre;
+}
+
+global Theme {
+    out property <color> bleu: #0066ff;
+    out property <color> cyan: #00d4ff;
+    out property <color> texte: #ffffff;
+    out property <color> second: #cbd5e1;
+    out property <color> ligne: #1c81e6;
+    out property <duration> duree: 170ms;
+    out property <string> normal: "Subly Texte";
+    out property <string> gras: "Subly Gras";
+    out property <string> marque: "Subly Marque";
+}
+
+component Texte inherits Text { color: Theme.second; font-family: Theme.normal; font-size: 16px; }
+
+component Icone inherits Image { image-fit: contain; colorize: white; }
+
+// Contour visible seulement quand le clavier est sur l'élément.
+component Contour inherits Rectangle {
+    in property <bool> visible-clavier;
+    in property <length> rayon: 10px;
+    Rectangle {
+        x: -4px; y: -4px; width: parent.width + 8px; height: parent.height + 8px;
+        border-radius: root.rayon + 4px; border-width: 2px;
+        border-color: root.visible-clavier ? Theme.cyan : transparent;
+        animate border-color { duration: Theme.duree; }
+    }
+}
+
+component Bouton inherits Rectangle {
+    in property <string> texte;
+    in property <bool> principal;
+    in property <bool> fleche;
+    in property <bool> actif: true;
+    in property <bool> petit;
+    in property <image> icone;
+    callback clic();
+    border-radius: root.petit ? 8px : 10px;
+    border-width: 1.5px;
+    opacity: root.actif ? 1 : 0.4;
+    border-color: root.principal ? (zone.has-hover && root.actif ? #4aa8ff : #1683ff) : (zone.has-hover && root.actif ? #4ab4ff : #1c81e6);
+    background: root.principal
+        ? (zone.pressed ? #0050cc : zone.has-hover && root.actif ? #1a7bff : #0068ff)
+        : (zone.pressed ? #0a3a86 : zone.has-hover && root.actif ? #06245a : #010b20);
+    animate background, border-color, opacity { duration: Theme.duree; }
+    accessible-role: button;
+    accessible-label: root.texte;
+    accessible-action-default => { if (root.actif) { root.clic(); } }
+    clavier := FocusScope {
+        enabled: root.actif;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clic(); return accept; }
+            return reject;
+        }
+    }
+    Contour { visible-clavier: clavier.has-focus; rayon: root.border-radius; }
+    HorizontalLayout {
+        alignment: center; spacing: root.fleche ? 14px : 8px;
+        if root.icone.width > 0: VerticalLayout { alignment: center; Icone { source: root.icone; width: 17px; height: 17px; } }
+        Texte { text: root.texte; color: Theme.texte; font-family: Theme.gras; font-size: root.petit ? 14px : 16.5px; vertical-alignment: center; }
+        if root.fleche: VerticalLayout { alignment: center; Icone { source: @image-url("images/chevron.svg"); width: 15px; height: 15px; } }
+    }
+    zone := TouchArea { enabled: root.actif; mouse-cursor: pointer; clicked => { root.clic(); } }
+}
+
+component Lien inherits Rectangle {
+    in property <string> texte;
+    in property <bool> actif: true;
+    in property <length> taille: 15px;
+    callback clic();
+    width: t.preferred-width; height: t.preferred-height;
+    accessible-role: button;
+    accessible-label: root.texte;
+    accessible-action-default => { root.clic(); }
+    clavier := FocusScope {
+        enabled: root.actif;
+        key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.clic(); return accept; } return reject; }
+    }
+    Contour { visible-clavier: clavier.has-focus; rayon: 3px; }
+    t := Texte { text: root.texte; font-size: root.taille; color: zone.has-hover ? #7ae9ff : #14b8f5; animate color { duration: Theme.duree; } }
+    Rectangle { y: parent.height - 2px; height: 1px; background: zone.has-hover ? #7ae9ff : transparent; animate background { duration: Theme.duree; } }
+    zone := TouchArea { enabled: root.actif; mouse-cursor: pointer; clicked => { root.clic(); } }
+}
+
+component Case inherits Rectangle {
+    in property <string> texte;
+    in property <string> detail;
+    in property <bool> actif: true;
+    in-out property <bool> cochee;
+    height: root.detail == "" ? 32px : 46px;
+    accessible-role: checkbox;
+    accessible-label: root.texte;
+    accessible-checkable: true;
+    accessible-checked: root.cochee;
+    accessible-action-default => { root.cochee = !root.cochee; }
+    clavier := FocusScope {
+        enabled: root.actif;
+        key-pressed(e) => { if (e.text == " ") { root.cochee = !root.cochee; return accept; } return reject; }
+    }
+    boite := Rectangle {
+        x: 0; y: root.detail == "" ? (parent.height - self.height) / 2 : 2px; width: 22px; height: 22px; border-radius: 6px; border-width: 1.5px;
+        border-color: root.cochee ? #1683ff : zone.has-hover ? #4ab4ff : #3b6ea8;
+        background: root.cochee ? (zone.has-hover ? #1a8bff : #007bff) : zone.has-hover ? #06245a : #010b20;
+        animate background, border-color { duration: Theme.duree; }
+        Contour { visible-clavier: clavier.has-focus; rayon: 6px; }
+        Icone { source: @image-url("images/coche.svg"); width: 18px; height: 18px; opacity: root.cochee ? 1 : 0; animate opacity { duration: Theme.duree; } }
+    }
+    Texte { x: 36px; y: root.detail == "" ? (parent.height - self.height) / 2 : 1px; text: root.texte; color: Theme.texte; }
+    if root.detail != "": Texte { x: 36px; y: 24px; text: root.detail; font-size: 13.5px; }
+    zone := TouchArea { enabled: root.actif; mouse-cursor: pointer; clicked => { root.cochee = !root.cochee; } }
+}
+
+component BoutonFenetre inherits Rectangle {
+    in property <image> icone;
+    in property <bool> actif: true;
+    in property <bool> danger;
+    in property <string> nom;
+    callback clic();
+    width: 46px; height: 32px; border-radius: 7px;
+    background: !root.actif ? transparent : zone.pressed ? (root.danger ? #b3122e : #ffffff50) : zone.has-hover ? (root.danger ? #e3203f : #ffffff30) : transparent;
+    animate background { duration: Theme.duree; }
+    accessible-role: button;
+    accessible-label: root.nom;
+    clavier := FocusScope {
+        enabled: root.actif;
+        key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.clic(); return accept; } return reject; }
+    }
+    Rectangle { border-radius: 7px; border-width: 2px; border-color: clavier.has-focus ? white : transparent; }
+    Icone { source: root.icone; width: 16px; height: 16px; opacity: root.actif ? 1 : 0.35; }
+    zone := TouchArea { enabled: root.actif; clicked => { root.clic(); } }
+}
+
+// Chaque écran glisse et apparaît en 170 ms. L'écran caché ne reçoit ni souris ni clavier.
+component Page inherits Rectangle {
+    in property <bool> actif;
+    x: root.actif ? 0px : 16px;
+    opacity: root.actif ? 1 : 0;
+    visible: self.opacity > 0;
+    animate x, opacity { duration: Theme.duree; easing: ease-out; }
+}
+
+component Titre inherits Rectangle {
+    in property <string> haut;
+    in property <string> bas;
+    y: 28px; height: 90px;
+    Image { x: 0; width: 92px; height: 92px; source: Logos.moyen; }
+    Text { x: 118px; y: 4px; text: root.haut; color: Theme.texte; font-family: Theme.gras; font-size: 31px; }
+    Text { x: 118px; y: 42px; text: root.bas; color: #14c0ff; font-family: Theme.marque; font-size: 34px; }
+}
+
+component Separateur inherits Rectangle { height: 1px; background: @linear-gradient(90deg, #1c81e6 0%, #1c81e6 70%, #1c81e660 100%); }
+
+component Atout inherits Rectangle {
+    in property <string> texte;
+    height: 30px;
+    Rectangle { x: 4px; y: 2.5px; width: 25px; height: 25px; border-radius: 12.5px; background: #0a84ff; Icone { source: @image-url("images/coche.svg"); width: 19px; height: 19px; } }
+    Texte { x: 60px; text: root.texte; font-size: 16.5px; vertical-alignment: center; height: 100%; }
+}
+
+component Choix inherits Rectangle {
+    in property <string> titre;
+    in property <string> detail;
+    in property <image> icone;
+    in property <bool> actif: true;
+    callback clic();
+    height: 62px; border-radius: 10px; border-width: 1px; opacity: root.actif ? 1 : 0.45;
+    border-color: zone.has-hover && root.actif ? #4ab4ff : #1c5fae;
+    background: zone.pressed ? #0a3a86e0 : zone.has-hover && root.actif ? #07265fe0 : #020d28e0;
+    animate background, border-color { duration: Theme.duree; }
+    accessible-role: button;
+    accessible-label: root.titre;
+    clavier := FocusScope {
+        enabled: root.actif;
+        key-pressed(e) => { if (e.text == Key.Return || e.text == " ") { root.clic(); return accept; } return reject; }
+    }
+    Contour { visible-clavier: clavier.has-focus; rayon: 10px; }
+    Rectangle { x: 14px; y: 13px; width: 36px; height: 36px; border-radius: 10px; background: #0a6cff; Icone { source: root.icone; width: 20px; height: 20px; } }
+    Text { x: 66px; y: 9px; text: root.titre; color: Theme.texte; font-family: Theme.gras; font-size: 16px; }
+    Texte { x: 66px; y: 32px; text: root.detail; font-size: 13.5px; }
+    zone := TouchArea { enabled: root.actif; mouse-cursor: pointer; clicked => { root.clic(); } }
+}
+
+component Voile inherits Rectangle {
+    in property <bool> actif;
+    background: #00030ce0;
+    opacity: root.actif ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: Theme.duree; }
+    TouchArea { }
+}
+
+export component Fenetre inherits Window {
+    title: "Installation de SublyCount";
+    icon: @image-url("images/logo.png");
+    no-frame: true;
+    width: 960px; height: 540px;
+    background: #000716;
+    default-font-family: Theme.normal;
+
+    in property <string> version;
+    in property <bool> maj-auto;
+    in-out property <Ecran> ecran: Ecran.accueil;
+    in property <string> titre-barre: "Installation de SublyCount";
+    // Options
+    in-out property <string> dossier;
+    in property <string> espace-requis;
+    in property <string> espace-libre;
+    in property <string> erreur-dossier;
+    in-out property <bool> bureau: true;
+    in-out property <bool> menu: true;
+    in-out property <bool> avec-windows: false;
+    // Installation
+    in property <string> action-haut: "Installation de";
+    in property <float> progression;
+    in property <string> etape;
+    in property <bool> arret-demande;
+    // Fin et erreur
+    in property <string> fin-haut: "Installation";
+    in property <string> fin-bas: "terminée";
+    in property <string> fin-texte;
+    in property <bool> fin-lancable: true;
+    in-out property <bool> lancer: true;
+    in property <string> erreur-haut: "Installation";
+    in property <string> erreur-bas: "interrompue";
+    in property <string> erreur-texte;
+    in property <bool> reessai-possible: true;
+    // Version déjà installée
+    in property <string> version-installee;
+    in property <string> maj-detail;
+    in property <string> reparer-detail;
+    in property <bool> maj-possible;
+    in property <bool> reparer-possible;
+    in-out property <bool> garder-reglages: true;
+    // Fenêtres par-dessus
+    in-out property <bool> conditions-ouvertes;
+    in property <string> conditions;
+    in-out property <bool> logiciel-ouvert;
+    in property <bool> fermeture-en-cours;
+    in property <string> ouvert-texte;
+
+    callback suivant();
+    callback annuler();
+    callback fermer();
+    callback reduire();
+    callback glisser();
+    callback parcourir();
+    callback dossier-change(string);
+    callback ouvrir-journal();
+    callback choisir-maj();
+    callback choisir-reparer();
+    callback choisir-desinstaller();
+    callback fermer-logiciel();
+    callback renoncer-fermeture();
+    callback travail-fini(int);
+
+    property <bool> libre: !root.conditions-ouvertes && !root.logiciel-ouvert;
+    property <bool> peut-suivre: root.ecran == Ecran.accueil || (root.ecran == Ecran.options && root.erreur-dossier == "") || root.ecran == Ecran.fin || (root.ecran == Ecran.erreur && root.reessai-possible) || root.ecran == Ecran.desinstallation;
+    property <bool> peut-annuler: root.ecran != Ecran.fin && !(root.ecran == Ecran.installation && (root.arret-demande || root.progression >= 1));
+
+    public function reprendre-clavier() { racine.focus(); }
+
+    forward-focus: racine;
+    racine := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                if (root.conditions-ouvertes) { root.conditions-ouvertes = false; }
+                else if (root.logiciel-ouvert) { root.renoncer-fermeture(); }
+                else if (root.ecran == Ecran.fin) { root.fermer(); }
+                else if (root.peut-annuler) { root.annuler(); }
+                return accept;
+            }
+            if (e.text == Key.Return) {
+                if (root.conditions-ouvertes) { root.conditions-ouvertes = false; }
+                else if (root.logiciel-ouvert) { if (!root.fermeture-en-cours) { root.fermer-logiciel(); } }
+                else if (root.peut-suivre) { root.suivant(); }
+                return accept;
+            }
+            if (root.conditions-ouvertes) {
+                if (e.text == Key.DownArrow) { defile.descendre(40px); return accept; }
+                if (e.text == Key.UpArrow) { defile.descendre(-40px); return accept; }
+                if (e.text == Key.PageDown || e.text == " ") { defile.descendre(220px); return accept; }
+                if (e.text == Key.PageUp) { defile.descendre(-220px); return accept; }
+            }
+            return reject;
+        }
+
+        Image { source: @image-url("images/fond.svg"); width: 960px; height: 540px; image-fit: fill; }
+
+        // Panneau gauche, visible sur tous les écrans
+        Image { x: 104px; y: 113px; width: 184px; height: 184px; source: Logos.grand; }
+        nom1 := Text { x: (392px - self.preferred-width - nom2.preferred-width) / 2; y: 297px; text: "Subly"; color: Theme.texte; font-family: Theme.marque; font-size: 52px; }
+        nom2 := Text { x: nom1.x + nom1.preferred-width; y: 297px; text: "Count"; color: Theme.cyan; font-family: Theme.marque; font-size: 52px; }
+        Rectangle { x: 50px; y: 374px; width: 292px; height: 2px; background: @linear-gradient(90deg, #2f95ff00 0%, #2f95ff 40%, #2f95ff 60%, #2f95ff00 100%); }
+        Texte { x: 0; y: 388px; width: 392px; horizontal-alignment: center; text: "Tes abonnés en direct"; color: Theme.texte; font-size: 20px; }
+
+        // Zone de droite
+        Rectangle {
+            x: 392px; y: 41px; width: 568px; height: 423px; clip: true;
+
+            Page {
+                actif: root.ecran == Ecran.accueil;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: "Installation de"; bas: "SublyCount"; }
+                    Texte { x: 0; y: 134px; text: "Bienvenue dans l’assistant d’installation."; color: Theme.texte; font-size: 19px; }
+                    Texte { x: 0; y: 168px; width: 480px; wrap: word-wrap; text: "Cet assistant te guide pour installer SublyCount sur ton ordinateur."; font-size: 17px; }
+                    Separateur { x: 0; y: 228px; width: 100%; }
+                    Atout { x: 0; y: root.maj-auto ? 244px : 254px; width: 100%; texte: "Compatible avec Windows 10 et 11"; }
+                    Atout { x: 0; y: root.maj-auto ? 274px : 292px; width: 100%; texte: "Léger et performant"; }
+                    if root.maj-auto: Atout { x: 0; y: 304px; width: 100%; texte: "Mises à jour automatiques"; }
+                    Separateur { x: 0; y: 345px; width: 100%; }
+                    Image { x: 3px; y: 363px; width: 34px; height: 34px; source: @image-url("images/info.svg"); colorize: #0a94ff; }
+                    Texte { x: 60px; y: 358px; text: "En cliquant sur Suivant, tu acceptes"; font-size: 15px; }
+                    les := Texte { x: 60px; y: 380px; text: "les "; font-size: 15px; }
+                    lien := Lien { x: 60px + les.preferred-width; y: 380px; texte: "conditions d’utilisation"; actif: root.ecran == Ecran.accueil && root.libre; clic => { root.conditions-ouvertes = true; racine.focus(); } }
+                    Texte { x: lien.x + lien.width; y: 380px; text: "."; font-size: 15px; }
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.options;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Text { x: 0; y: 22px; text: "Où installer SublyCount ?"; color: Theme.texte; font-family: Theme.gras; font-size: 25px; }
+                    Texte { x: 0; y: 60px; text: "Le dossier proposé convient dans la plupart des cas."; font-size: 15px; }
+                    Rectangle {
+                        x: 0; y: 94px; width: 376px; height: 42px; border-radius: 9px; border-width: 1.5px; clip: true;
+                        border-color: root.erreur-dossier != "" ? #ff5470 : champ.has-focus ? Theme.cyan : #1c5fae; background: #010b20e8;
+                        animate border-color { duration: Theme.duree; }
+                        Icone { x: 12px; width: 19px; height: 19px; source: @image-url("images/dossier.svg"); colorize: #5db8ff; }
+                        Rectangle {
+                            x: 40px; width: 328px; clip: true;
+                            champ := TextInput {
+                                x: min(0px, max(parent.width - self.width, -self.cursor-x + parent.width - 12px)); y: 0; height: 100%; width: max(parent.width, self.preferred-width + 4px); single-line: true; vertical-alignment: center;
+                                property <length> cursor-x;
+                                cursor-position-changed(p) => { self.cursor-x = p.x; }
+                                enabled: root.ecran == Ecran.options && root.libre;
+                                text <=> root.dossier; color: Theme.texte; font-family: Theme.normal; font-size: 13.5px;
+                                selection-background-color: Theme.bleu; selection-foreground-color: white;
+                                edited => { root.dossier-change(self.text); }
+                                accepted => { if (root.peut-suivre) { root.suivant(); } }
+                                key-pressed(e) => { if (e.text == Key.Escape) { root.annuler(); return accept; } return reject; }
+                            }
+                        }
+                    }
+                    Bouton { x: 388px; y: 94px; width: 106px; height: 42px; petit: true; texte: "Parcourir"; actif: root.ecran == Ecran.options && root.libre; clic => { root.parcourir(); } }
+                    if root.erreur-dossier == "": Texte { x: 0; y: 144px; text: "Espace requis : " + root.espace-requis + "      Espace disponible : " + root.espace-libre; font-size: 14px; }
+                    if root.erreur-dossier != "": Texte { x: 0; y: 144px; width: 494px; wrap: word-wrap; text: root.erreur-dossier; font-size: 14px; color: #ff8fa3; }
+                    Separateur { x: 0; y: 192px; width: 100%; }
+                    Case { x: 0; y: 212px; width: 494px; texte: "Créer un raccourci sur le bureau"; cochee <=> root.bureau; actif: root.ecran == Ecran.options && root.libre; }
+                    Case { x: 0; y: 252px; width: 494px; texte: "Ajouter au menu Démarrer"; cochee <=> root.menu; actif: root.ecran == Ecran.options && root.libre; }
+                    Case { x: 0; y: 296px; width: 494px; texte: "Lancer SublyCount avec Windows"; detail: "Ton compteur est prêt dès que le PC démarre."; cochee <=> root.avec-windows; actif: root.ecran == Ecran.options && root.libre; }
+                    Texte { x: 0; y: 372px; width: 494px; text: "Aucun droit administrateur demandé."; font-size: 13.5px; }
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.installation;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: root.action-haut; bas: "SublyCount"; }
+                    Text { x: 0; y: 170px; text: round(root.progression * 100) + " %"; color: Theme.texte; font-family: Theme.marque; font-size: 44px; }
+                    Rectangle {
+                        x: 0; y: 238px; width: 494px; height: 12px; border-radius: 6px; background: #0a2350; clip: true;
+                        Rectangle { x: 0; width: max(12px, parent.width * clamp(root.progression, 0, 1)); height: 100%; border-radius: 6px; background: @linear-gradient(90deg, #0066ff 0%, #00d4ff 100%); animate width { duration: Theme.duree; easing: ease-out; } }
+                    }
+                    Texte { x: 0; y: 264px; width: 494px; text: root.arret-demande ? "Annulation. Je remets ton PC comme avant." : root.etape; font-size: 16px; overflow: elide; }
+                    accessible-role: progress-indicator;
+                    accessible-value: round(root.progression * 100);
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.fin;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: root.fin-haut; bas: root.fin-bas; }
+                    Rectangle { x: 0; y: 152px; width: 42px; height: 42px; border-radius: 21px; background: #0a84ff; Icone { source: @image-url("images/coche.svg"); width: 30px; height: 30px; } }
+                    Texte { x: 60px; y: 146px; width: 430px; height: 54px; vertical-alignment: center; wrap: word-wrap; text: root.fin-texte; font-size: 16.5px; color: Theme.texte; }
+                    if root.fin-lancable: Separateur { x: 0; y: 228px; width: 100%; }
+                    if root.fin-lancable: Case { x: 0; y: 248px; width: 494px; texte: "Lancer SublyCount"; cochee <=> root.lancer; actif: root.ecran == Ecran.fin; }
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.erreur;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: root.erreur-haut; bas: root.erreur-bas; }
+                    Image { x: 0; y: 154px; width: 40px; height: 40px; source: @image-url("images/alerte.svg"); colorize: #ffb547; }
+                    Texte { x: 60px; y: 146px; width: 430px; height: max(56px, self.preferred-height); vertical-alignment: center; wrap: word-wrap; text: root.erreur-texte; font-size: 16.5px; color: Theme.texte; }
+                    Separateur { x: 0; y: 300px; width: 100%; }
+                    Bouton { x: 0; y: 322px; width: 170px; height: 40px; petit: true; texte: "Ouvrir le journal"; actif: root.ecran == Ecran.erreur && root.libre; clic => { root.ouvrir-journal(); } }
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.maintenance;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: "Déjà installé"; bas: "SublyCount"; }
+                    Texte { x: 0; y: 134px; text: "Version installée : " + root.version-installee + ". Tes réglages sont gardés."; color: Theme.texte; font-size: 16px; }
+                    Choix { x: 0; y: 176px; width: 494px; titre: "Mettre à jour"; detail: root.maj-detail; icone: @image-url("images/maj.svg"); actif: root.maj-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-maj(); } }
+                    Choix { x: 0; y: 248px; width: 494px; titre: "Réparer"; detail: root.reparer-detail; icone: @image-url("images/reparer.svg"); actif: root.reparer-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-reparer(); } }
+                    Choix { x: 0; y: 320px; width: 494px; titre: "Désinstaller"; detail: "Retire le logiciel de ce PC."; icone: @image-url("images/corbeille.svg"); actif: root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-desinstaller(); } }
+                }
+            }
+
+            Page {
+                actif: root.ecran == Ecran.desinstallation;
+                width: 568px; height: 423px;
+                Rectangle {
+                    x: 33px; width: 494px;
+                    Titre { x: 0; width: 100%; haut: "Désinstaller"; bas: "SublyCount"; }
+                    Texte { x: 0; y: 142px; width: 490px; wrap: word-wrap; text: "Le logiciel, ses raccourcis et ses clés de registre vont être retirés. Tes autres fichiers ne bougent pas."; color: Theme.texte; font-size: 16.5px; }
+                    Separateur { x: 0; y: 222px; width: 100%; }
+                    Case { x: 0; y: 244px; width: 494px; texte: "Garder mes réglages"; detail: root.garder-reglages ? "Tes comptes et ton bilan du jour seront là si tu réinstalles." : "Tes comptes liés et ton bilan du jour seront effacés."; cochee <=> root.garder-reglages; actif: root.ecran == Ecran.desinstallation && root.libre; }
+                }
+            }
+        }
+
+        // Barre du bas
+        Image { x: 21px; y: 482px; width: 40px; height: 40px; source: Logos.bas; }
+        Texte { x: 75px; y: 464px; height: 76px; vertical-alignment: center; text: "SublyCount   v" + root.version; font-size: 15.5px; }
+        Bouton {
+            x: root.ecran == Ecran.installation || root.ecran == Ecran.maintenance ? 789px : 630px; y: 478px; width: root.ecran == Ecran.installation || root.ecran == Ecran.maintenance ? 152px : 142px; height: 46px;
+            visible: root.ecran != Ecran.fin;
+            texte: root.ecran == Ecran.erreur || root.ecran == Ecran.maintenance ? "Fermer" : "Annuler";
+            actif: root.peut-annuler && root.libre && root.ecran != Ecran.fin;
+            clic => { root.annuler(); }
+        }
+        Bouton {
+            x: 789px; y: 478px; width: 152px; height: 46px; principal: true;
+            visible: root.ecran != Ecran.installation && root.ecran != Ecran.maintenance;
+            fleche: root.ecran == Ecran.accueil;
+            texte: root.ecran == Ecran.accueil ? "Suivant" : root.ecran == Ecran.options ? "Installer" : root.ecran == Ecran.fin ? "Terminer" : root.ecran == Ecran.erreur ? "Réessayer" : "Désinstaller";
+            actif: root.peut-suivre && root.libre;
+            clic => { root.suivant(); }
+        }
+
+        // Barre du haut
+        TouchArea {
+            x: 0; y: 0; width: 960px; height: 41px;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.glisser(); } }
+        }
+        Image { x: 12px; y: 5px; width: 32px; height: 32px; source: Logos.barre; }
+        Texte { x: 58px; y: 0; height: 42px; vertical-alignment: center; text: root.titre-barre; color: Theme.texte; font-size: 15.5px; }
+        BoutonFenetre { x: 804px; y: 5px; nom: "Réduire"; icone: @image-url("images/reduire.svg"); clic => { root.reduire(); } }
+        BoutonFenetre { x: 858px; y: 5px; nom: "Agrandir"; icone: @image-url("images/agrandir.svg"); actif: false; }
+        BoutonFenetre { x: 911px; y: 5px; nom: "Fermer"; danger: true; icone: @image-url("images/fermer.svg"); actif: (root.peut-annuler || root.ecran == Ecran.fin) && root.libre; clic => { root.fermer(); } }
+
+        // Conditions d'utilisation
+        Voile {
+            actif: root.conditions-ouvertes;
+            width: 960px; height: 540px;
+            Rectangle {
+                x: 150px; y: 52px; width: 660px; height: 436px; border-radius: 14px; border-width: 1px; border-color: Theme.ligne; background: #020b22;
+                Text { x: 28px; y: 20px; text: "Conditions d’utilisation"; color: Theme.texte; font-family: Theme.gras; font-size: 22px; }
+                defile := Flickable {
+                    x: 28px; y: 64px; width: 604px; height: 294px; interactive: true;
+                    content-width: 590px; content-height: corps.preferred-height;
+                    function descendre(d: length) { self.content-y = clamp(self.content-y - d, min(0px, self.height - self.content-height), 0px); }
+                    corps := Texte { width: 584px; wrap: word-wrap; text: root.conditions; font-size: 14.5px; }
+                }
+                if defile.content-height > defile.height: Rectangle {
+                    x: 640px; y: 64px; width: 5px; height: 294px; border-radius: 2.5px; background: #0a2350;
+                    Rectangle { x: 0; width: 5px; border-radius: 2.5px; background: #1c81e6; height: parent.height * defile.height / defile.content-height; y: -defile.content-y * parent.height / defile.content-height; }
+                }
+                Bouton { x: 480px; y: 374px; width: 152px; height: 42px; principal: true; petit: true; texte: "Fermer"; actif: root.conditions-ouvertes; clic => { root.conditions-ouvertes = false; racine.focus(); } }
+            }
+        }
+
+        // Le logiciel tourne encore
+        Voile {
+            actif: root.logiciel-ouvert;
+            width: 960px; height: 540px;
+            Rectangle {
+                x: 230px; y: 156px; width: 500px; height: 226px; border-radius: 14px; border-width: 1px; border-color: Theme.ligne; background: #020b22;
+                Text { x: 28px; y: 22px; text: "SublyCount est ouvert"; color: Theme.texte; font-family: Theme.gras; font-size: 21px; }
+                Texte { x: 28px; y: 62px; width: 444px; wrap: word-wrap; font-size: 15.5px; text: root.ouvert-texte; }
+                Bouton { x: 156px; y: 162px; width: 130px; height: 42px; petit: true; texte: "Annuler"; actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.renoncer-fermeture(); racine.focus(); } }
+                Bouton { x: 298px; y: 162px; width: 174px; height: 42px; petit: true; principal: true; texte: root.fermeture-en-cours ? "Fermeture…" : "Fermer et continuer"; actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.fermer-logiciel(); } }
+            }
+        }
+
+        // Bord fin de la fenêtre
+        Rectangle { width: 960px; height: 540px; border-width: 1px; border-color: #1a66b8; border-radius: 10px; }
+    }
+}

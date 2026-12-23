@@ -1,0 +1,452 @@
+'use strict';
+// SublyCount — service worker.
+// Chemin principal : Native Messaging (hôte local sublycount-host.exe, enregistré par le logiciel).
+//   -> aucune clé à copier, Chrome n'autorise que cette extension, et le port ouvert garde ce service worker éveillé.
+// Chemin de secours : HTTP local 127.0.0.1 avec la clé de liaison (mode manuel de la version 1.9).
+// Données envoyées : identifiant public de chaîne, nombre exact, état de l'onglet, adresse de la page Studio. Rien d'autre.
+
+const HOST = 'com.sublycount.app';
+const BASE = 'http://127.0.0.1:18765';
+const POLL_MS = 1000;
+const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
+const VERSION = chrome.runtime.getManifest().version;
+
+let port = null;
+let attempt = 0;
+let reconnectTimer = null;
+let appOnline = false;
+let lastAck = 0;
+let hostError = '';
+let tick = 0;
+let polling = false;
+const lastCount = {};      // dernier nombre accepté par chaîne
+const suspect = {};        // nombre inhabituel en attente de confirmation
+const cooldown = {};       // chaîne -> date avant laquelle ne pas renvoyer
+const lastOpen = {};       // chaîne -> dernière tentative d'ouverture d'onglet
+const lastNav = {};        // onglet -> dernière navigation automatique
+let embedRequests = [];
+const docked = {};
+const tabChannels=new Map();
+const embedJobs = new Map();
+const view = {};           // chaîne -> état affiché dans la fenêtre de l'extension
+
+const channelOf = url => { try { const u = new URL(url); return u.origin === 'https://studio.youtube.com' ? (u.pathname.match(CHANNEL_RE) || [])[1] || null : null; } catch { return null; } };
+const liveUrl = id => `https://studio.youtube.com/channel/${id}/analytics/tab-overview/period-default/explore?entity_type=CHANNEL&entity_id=${id}&time_period=4_weeks&explore_type=SUBSCRIBERS`;
+const browserName = () => /Edg\//.test(navigator.userAgent) ? 'edge' : (navigator.brave ? 'brave' : 'chrome');
+const store = async o => { try { await chrome.storage.local.set(o); } catch { /* sans gravité */ } };
+const get = async k => { try { return await chrome.storage.local.get(k); } catch { return {}; } };
+const hello = () => post({ type: 'hello', v: VERSION, browser: browserName() });
+
+async function publishStatus() {
+  await store({ ui: {
+    native: port ? (appOnline ? 'ok' : 'app_offline') : 'host_missing',
+    hostError, version: VERSION, updated: Date.now(),
+    channels: Object.entries(view).map(([channel, v]) => ({ channel, ...v }))
+  } });
+}
+
+// ---------- Liaison native ----------
+function connect() {
+  if (port) return;
+  let p;
+  try { p = chrome.runtime.connectNative(HOST); } catch (e) { hostError = String(e.message || e); schedule(); return; }
+  port = p; hostError = '';
+  p.onMessage.addListener(onHostMessage);
+  p.onDisconnect.addListener(() => {
+    hostError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Hôte arrêté';
+    if (port === p) port = null;
+    appOnline = false; embedRequests=[]; publishStatus(); schedule();
+  });
+  hello();
+}
+
+// Reconnexion espacée (2 s, 4 s … 60 s) : un hôte absent ne doit jamais provoquer de boucle rapide.
+function schedule() {
+  if (reconnectTimer) return;
+  const delay = Math.min(60000, 2000 * 2 ** Math.min(attempt++, 5));
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, delay);
+}
+
+function post(message) {
+  if (!port) return false;
+  try { port.postMessage(message); return true; } catch { return false; }
+}
+
+const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; };
+
+async function onHostMessage(m) {
+  attempt = 0;
+  if (!m || m.type !== 'ack') return;
+  lastAck = Date.now();
+  embedRequests = Array.isArray(m.embeds) ? m.embeds.filter(e=>e&&/^UC[A-Za-z0-9_-]{20,30}$/.test(e.channel)&&/^[a-f0-9]{32}$/.test(e.token)&&(e.slot===0||e.slot===1)) : [];
+  const wasOnline=appOnline;appOnline = m.state !== 'app_offline' && m.state !== 'closing';
+  if(!wasOnline&&appOnline)for(const channel of Object.keys(lastOpen))delete lastOpen[channel];
+  if (m.channel && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
+    if (m.state === 'ignored') {
+      cooldown[m.channel] = Date.now() + 300000;
+      // Compte déconnecté dans le logiciel : ne plus rouvrir sa page toute seule.
+      const { known = {} } = await get('known');
+      if (known[m.channel]) { delete known[m.channel]; await store({ known }); }
+    } else if (m.state === 'ok') delete cooldown[m.channel]; // reconnecté : lecture immédiate
+    if (view[m.channel]) view[m.channel].app = m.state;
+    if (view[m.channel] && Number.isInteger(m.slot) && m.slot >= 0) view[m.channel].slot = m.slot;
+  }
+  // Mise à jour automatique : le logiciel a copié une version plus récente dans le dossier de l'extension.
+  if (m.extLatest && newer(m.extLatest, VERSION)) {
+    const { reloadedFor } = await get('reloadedFor');
+    if (reloadedFor !== m.extLatest) { await store({ reloadedFor: m.extLatest }); chrome.runtime.reload(); }
+  }
+  publishStatus();
+}
+
+// ---------- Filtre anti-valeur aberrante ----------
+// Un grand saut est confirmé par deux lectures identiques avant d'être transmis (animation de chiffres, mauvais bloc lu).
+function accept(channel, count) {
+  const n = Number(count), last = lastCount[channel];
+  if (last === undefined || Math.abs(n - last) <= Math.max(50, last * 0.05)) { lastCount[channel] = n; delete suspect[channel]; return true; }
+  const s = suspect[channel];
+  if (s && s.n === n) { lastCount[channel] = n; delete suspect[channel]; return true; }
+  suspect[channel] = { n };
+  return false;
+}
+
+// Move only the chosen Studio tab, preserving its profile/session and tab id.
+// The title marker allows the Windows app to find this dedicated window only.
+const deadline = (promise, ms=5000) => {
+ let timer;
+ return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Timeout')),ms);})]).finally(()=>clearTimeout(timer));
+};
+async function ensureEmbedded(tab,channel){
+ const requests=appOnline?embedRequests.filter(e=>e.channel===channel):[];
+ for(const request of requests){
+  const key=channel+':'+request.slot;
+  if(!embedJobs.has(key)){const job=embedOne(channel,request).finally(()=>embedJobs.delete(key));embedJobs.set(key,job);}
+  await embedJobs.get(key);
+ }
+}
+const dockAt={};           // clé -> dernière création de fenêtre
+const cleanUntil={};       // chaîne -> fin de la période où les onglets en double sont fermés
+async function dockedRecords(){
+ let stored={};try{stored=(await chrome.storage.session.get('docked')).docked||{};}catch{}
+ return {...stored,...docked};
+}
+async function rememberDock(key,record){
+ docked[key]=record;const all=await dockedRecords();
+ try{await chrome.storage.session.set({docked:all});}catch{}
+}
+// Fenêtre de l'application (--app) ou popup ne contenant que la page Studio de cette chaîne.
+async function freeWindow(channel,records,key){
+ const used=new Set(Object.entries(records).filter(([k])=>k!==key).map(([,v])=>v.tabId));
+ for(const candidate of await chrome.tabs.query({url:'https://studio.youtube.com/*'})){
+  if(channelOf(candidate.url)!==channel||used.has(candidate.id))continue;
+  try{
+   const w=await chrome.windows.get(candidate.windowId);if(w.type!=='app'&&w.type!=='popup')continue;
+   if((await chrome.tabs.query({windowId:candidate.windowId})).length===1)return candidate;
+  }catch{}
+ }
+ return null;
+}
+// La page vit dans sa propre fenêtre, que le logiciel affiche chez lui. Aucun onglet n'est créé dans le navigateur.
+async function embedOne(channel, request) {
+ if(!appOnline)return;
+ const key=channel+':'+request.slot,records=await dockedRecords();let tab=null;
+ // Une fenêtre déjà intégrée est gardée, même pendant une reconnexion Google.
+ if(records[key]){try{tab=await chrome.tabs.get(records[key].tabId);docked[key]=records[key];}catch{delete docked[key];}}
+ if(!tab){
+  tab=await freeWindow(channel,records,key);
+  if(!tab){
+   if(Date.now()-(dockAt[key]||0)<20000)return;
+   dockAt[key]=Date.now();
+   const {known={}}=await get('known');if(!appOnline)return;
+   const w=await chrome.windows.create({url:(known[channel]&&known[channel].url)||liveUrl(channel),type:'popup',focused:false,width:600,height:560});
+   tab=w.tabs&&w.tabs[0]||(await chrome.tabs.query({windowId:w.id}))[0];if(!tab)return;
+  }
+  await rememberDock(key,{tabId:tab.id,windowId:tab.windowId});
+  cleanUntil[channel]=Date.now()+30000;
+ }
+ if(tab.status==='loading'||channelOf(tab.url)===null)return; // marquée au prochain passage
+ // Page ouverte par une ancienne version : rechargée avant d'être marquée, sinon deux marqueurs se disputeraient le titre.
+ if(!(await ensureLive(tab)))return;
+ await isolateZoom(tab.id);
+ await chrome.tabs.update(tab.id,{autoDiscardable:false,active:true});
+ await chrome.scripting.executeScript({target:{tabId:tab.id},args:[request.token],func:token=>{
+  const prefix='[SUBLYCOUNT:'+token+'] ';
+  if(globalThis.sublycountWindowMarker?.token===token)return;
+  if(globalThis.sublycountWindowMarker?.observer)globalThis.sublycountWindowMarker.observer.disconnect();
+  const apply=()=>{const plain=document.title.replace(/^(?:\[(?:SUBLYCOUNT|WELLOXX):[a-f0-9]{32}\]\s*)+/, '');const next=prefix+plain;if(document.title!==next)document.title=next;};
+  apply();const observer=new MutationObserver(apply);
+  observer.observe(document.head,{childList:true,subtree:true,characterData:true});
+  globalThis.sublycountWindowMarker={token,observer};
+ }});
+}
+
+function isSubscriberPage(url){
+ try{const u=new URL(url),channel=channelOf(url);return !!channel&&u.pathname.startsWith('/channel/'+channel+'/analytics/')&&u.pathname.endsWith('/explore')&&u.searchParams.get('entity_type')==='CHANNEL'&&u.searchParams.get('entity_id')===channel&&u.searchParams.get('explore_type')==='SUBSCRIBERS';}catch{return false;}
+}
+async function reportStudio(tab,embedStatus){
+ if(!isSubscriberPage(tab.url))return;
+ const message={type:'studio',channel:channelOf(tab.url),url:tab.url,v:VERSION,embedStatus};
+ if(port&&post(message))return;
+ const {pairKey}=await get('pairKey');if(!pairKey)return;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
+ try{
+  const response=await fetch(BASE+'/bridge',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+pairKey},body:JSON.stringify(message),signal:controller.signal,credentials:'omit'});
+  if(response.ok)await onHostMessage(await response.json());
+ }catch{}finally{clearTimeout(timer);}
+}
+
+let docking=false;
+async function ensureDocks(tabs){
+ if(!appOnline||docking)return;docking=true;
+ try{
+  const records=await dockedRecords(),wanted=new Set(embedRequests.map(e=>e.channel+':'+e.slot));
+  // Compte déconnecté ou chaîne changée : sa fenêtre n'a plus de raison d'exister.
+  for(const [key,record] of Object.entries(records))if(!wanted.has(key)){
+   delete docked[key];delete records[key];await chrome.storage.session.set({docked:records});
+   try{await chrome.tabs.remove(record.tabId);}catch{}
+  }
+  const {known={}}=await get('known');
+  for(const channel of new Set(embedRequests.map(e=>e.channel))){
+   // Seul le profil où cette chaîne a déjà été lue peut ouvrir sa page.
+   const present=tabs.some(t=>channelOf(t.url)===channel);
+   if(!present&&(!known[channel]||Date.now()-(lastOpen[channel]||0)<15000))continue;
+   await ensureEmbedded(null,channel);
+  }
+  // Onglets en double restés dans le navigateur : fermés seulement juste après l'intégration.
+  const now=await dockedRecords(),used=new Set(Object.values(now).map(r=>r.tabId));
+  for(const tab of tabs){
+   const channel=channelOf(tab.url);
+   if(!channel||used.has(tab.id)||!isSubscriberPage(tab.url)||!(Date.now()<(cleanUntil[channel]||0)))continue;
+   const requests=embedRequests.filter(e=>e.channel===channel);
+   if(!requests.length||!requests.every(e=>now[e.channel+':'+e.slot]))continue;
+   try{await chrome.tabs.remove(tab.id);}catch{}
+  }
+ }catch(e){hostError='Fenêtres : '+String(e.message||e);}
+ finally{docking=false;}
+}
+
+// Zoom is scoped to a managed tab, never to all Studio tabs of the profile.
+async function isolateZoom(tabId){
+ try{const settings=await chrome.tabs.getZoomSettings(tabId);
+  if(settings.mode!=='automatic'||settings.scope!=='per-tab')await chrome.tabs.setZoomSettings(tabId,{mode:'automatic',scope:'per-tab'});
+ }catch{} // A closing tab must not block another counter.
+}
+// ---------- Lecture des onglets Studio ----------
+async function sample(tab) {
+  const run = () => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
+    scan: globalThis.sublycountLive?.rescan(),
+    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.15.0' ? globalThis.sublycountLocate(false) : null,
+    hidden: document.hidden, ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off'
+  }) });
+  try {
+    await deadline(chrome.scripting.executeScript({target:{tabId:tab.id},files:['live.js']}));
+    let [res] = await deadline(run());
+    if (!res || !res.result || !res.result.r) { // onglet ouvert avant l'installation de l'extension
+      await deadline(chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'keepawake.js', 'live.js'] }));
+      [res] = await deadline(run());
+    }
+    return res && res.result ? res.result : null;
+  } catch { return null; }
+}
+
+const dockingChecks=new Map();
+function scheduleEmbedding(tab,channel){
+ if(dockingChecks.has(channel))return;
+ const task=(async()=>{
+  let status='Demande de fenêtre dédiée envoyée';
+  try{
+   await reportStudio(tab,status);
+   await deadline(ensureEmbedded(tab,channel));
+   status=embedRequests.some(e=>e.channel===channel)?'Fenêtre dédiée préparée · rattachement Windows en attente':'Aucune demande de fenêtre reçue du logiciel';
+  }catch(e){status='Préparation fenêtre : '+String(e.message||e).slice(0,180);}
+  view[channel]={...view[channel],embedStatus:status};
+  await reportStudio(tab,status);
+ })().finally(()=>dockingChecks.delete(channel));
+ dockingChecks.set(channel,task);
+}
+
+const readAt={};           // onglet -> dernière lecture réussie
+const steady={};           // onglet -> { n, since } : nombre inchangé depuis
+async function sourceTab(channel){
+ const records=await dockedRecords(),slots=embedRequests.filter(e=>e.channel===channel).map(e=>e.slot).sort();
+ let own=null;
+ for(const slot of slots){const r=records[channel+':'+slot];if(!r)continue;const age=Date.now()-(readAt[r.tabId]||0);if(age<6000)return r.tabId;if(age<60000&&own===null)own=r.tabId;}
+ return own; // page intégrée en cours de rechargement : on l'attend, sans reprendre un vieil onglet
+}
+// Page ouverte avant la mise à jour de l'extension : rechargée une fois pour recevoir la protection du direct.
+const prepared={};
+async function ensureLive(tab){
+ if(prepared[tab.id])return true;
+ try{const [r]=await deadline(chrome.scripting.executeScript({target:{tabId:tab.id},world:'MAIN',func:()=>window.sublycountAlwaysLive===true}));
+  prepared[tab.id]=true;if(r&&r.result===false){await chrome.tabs.reload(tab.id);return false;}
+ }catch{}
+ return true;
+}
+// Page cachée et nombre inchangé : rechargée de temps en temps pour vérifier le vrai total.
+// Si la vérification trouve un écart, la page était bloquée : contrôle chaque minute. Sinon il s'espace jusqu'à 10 minutes.
+async function keepFresh(tab,channel,out){
+ const s=steady[tab.id];
+ const now=Date.now();
+ if(!s){steady[tab.id]={n:out.r.value,since:now,wait:120000,check:0};return;}
+ if(s.check){s.wait=s.n!==out.r.value?60000:Math.min(600000,s.wait*2);s.check=0;s.n=out.r.value;s.since=now;return;}
+ if(s.n!==out.r.value||!out.hidden){s.n=out.r.value;s.since=now;return;}
+ if(now-s.since<s.wait)return;
+ s.check=now;try{await chrome.tabs.reload(tab.id);}catch{}
+}
+async function handleTab(tab, owned) {
+  const channel = channelOf(tab.url);
+  if (!channel) return;
+  tabChannels.set(tab.id,channel);
+  if (tab.discarded) { try { await chrome.tabs.reload(tab.id); } catch {} return; }
+  try { if (tab.autoDiscardable !== false) await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch {}
+  if (tab.status === 'loading') return;
+  if (Object.values(await dockedRecords()).some(r=>r.tabId===tab.id) && !(await ensureLive(tab))) return;
+  const out = await sample(tab);
+  // Count delivery must never wait for window creation / HWND discovery.
+  const embedStatus=out?.r?.note||view[channel]?.embedStatus||'Lecture directe du compteur';
+  if(isSubscriberPage(tab.url)||(out&&out.r&&out.r.ok))scheduleEmbedding(tab,channel);
+  // Onglet géré par l'extension : page d'erreur (réseau pas encore prêt au démarrage du PC), page quittée ou
+  // compteur absent -> retour automatique à la page du compteur, au plus une fois toutes les 30 s.
+  const back = async () => {
+    if (isSubscriberPage(tab.url)&&embedRequests.some(e=>e.channel===channel))return;
+    if (!owned || Date.now() - (lastNav[tab.id] || 0) < 30000) return;
+    lastNav[tab.id] = Date.now();
+    const { known = {} } = await get('known');
+    try { await chrome.tabs.update(tab.id, { url: (known[channel] && known[channel].url) || liveUrl(channel) }); } catch {}
+  };
+  const failure=state=>{const previous=view[channel];if(previous?.state==='ok'&&previous.tabId!==tab.id&&Date.now()-previous.at<15000)return;view[channel]={...previous,state};};
+  if (!out || !out.r) { failure('no_page'); await back(); return; }
+  if (!out.r.ok) { failure(out.r.reason); await back(); return; }
+  if (cooldown[channel] && Date.now() < cooldown[channel]) return;
+  readAt[tab.id] = Date.now();
+  // Page affichée dans le logiciel prête : elle seule fournit le nombre, jamais un onglet resté en arrière-plan.
+  const chosen = await sourceTab(channel);
+  if (chosen !== null && chosen !== tab.id) return;
+  await keepFresh(tab, channel, out);
+  const shown = accept(channel, out.r.value) ? out.r.value : String(lastCount[channel]);
+  const url = String(tab.url).slice(0, 600);
+  const { known = {} } = await get('known');
+  if (!known[channel] || known[channel].url !== url) { known[channel] = { url, seen: Date.now() }; await store({ known }); }
+  view[channel] = { ...view[channel], state: 'ok', tabId:tab.id, count: shown, at: Date.now(), hidden: !!out.hidden, ka: out.ka, embedStatus };
+  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, ka: out.ka,v:VERSION,embedStatus });
+  else await legacySend(channel, shown,url,embedStatus);
+}
+
+// ---------- Ouverture automatique des compteurs ----------
+async function ensureTabs(tabs) {
+  if (!port || !appOnline) return;
+  const { known = {} } = await get('known');
+  const open = new Set(tabs.map(t => channelOf(t.url)).filter(Boolean));
+  for (const [channel, info] of Object.entries(known)) {
+    if(!appOnline)return;
+    if (embedRequests.some(e => e.channel === channel)) continue; // affichée dans le logiciel, pas dans un onglet
+    if (open.has(channel) || Date.now() - (lastOpen[channel] || 0) < 60000) continue;
+    lastOpen[channel] = Date.now();
+    try {
+      const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
+      const url = info.url || liveUrl(channel);
+      let tab;
+      if (wins.length) tab = await chrome.tabs.create({ windowId: wins[wins.length - 1].id, url, active: false, pinned: true });
+      else { const w = await chrome.windows.create({ url, state: 'minimized' }); tab = w.tabs && w.tabs[0]; }
+      if (tab) {
+        const { owned = {} } = await chrome.storage.session.get('owned');
+        owned[tab.id] = channel; await chrome.storage.session.set({ owned });
+        await chrome.tabs.update(tab.id, { autoDiscardable: false });
+      }
+    } catch { /* aucune fenêtre disponible : nouvelle tentative dans une minute */ }
+  }
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true; tick++;
+  try {
+    if (port && (!appOnline || Date.now() - lastAck > 20000) && tick % 3 === 0) hello();
+    if (!port && !(await get('pairKey')).pairKey) { await publishStatus(); return; }
+    let tabs = [];
+    try { tabs = await chrome.tabs.query({ url: 'https://studio.youtube.com/*' }); } catch {}
+    let owned = {};
+    try { owned = (await chrome.storage.session.get('owned')).owned || {}; } catch {}
+    ensureDocks(tabs); // jamais attendu : la lecture du nombre passe d'abord
+    await ensureTabs(tabs);
+    let records={};try{records=(await chrome.storage.session.get('docked')).docked||{};}catch{}
+    // Read every Studio tab independently. Selecting one tab per channel let
+    // a dashboard replace the live counter when both slots used the same channel.
+    const managed=new Set(Object.values(records).map(entry=>entry.tabId));
+    for(const tab of tabs.filter(tab=>channelOf(tab.url))){
+     if(managed.has(tab.id))isolateZoom(tab.id);
+     // One in-flight reader per tab: a frozen tab cannot stall the poll loop.
+     queueLive(tab,owned[tab.id]!==undefined);
+    }
+    await publishStatus();
+  } finally { polling = false; }
+}
+
+// ---------- Mode de secours : HTTP local avec clé manuelle (version 1.9) ----------
+async function legacySend(channel, count,url,embedStatus) {
+  const { pairKey, assignments = [] } = await get(['pairKey', 'assignments']);
+  const a = assignments.find(x => x.channel === channel);
+  if (!pairKey || !a) return;
+  try {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 3500);
+    try { const response=await fetch(BASE + '/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pairKey }, body: JSON.stringify({ slot: a.slot, count,channel,url,v:VERSION,embedStatus }), signal: c.signal, credentials: 'omit' });if(response.ok){const ack=await response.json();if(ack.type==='ack')await onHostMessage(ack);} }
+    finally { clearTimeout(t); }
+  } catch { /* logiciel fermé : nouvel essai au prochain cycle */ }
+}
+
+// Coalesce bursts but never drop a final change during an in-flight read.
+const liveJobs=new Map();
+function queueLive(tab,owned=false){
+ const current=liveJobs.get(tab.id);
+ if(current){current.again=true;current.tab=tab;return;}
+ const job={again:true,tab,owned};liveJobs.set(tab.id,job);
+ job.promise=(async()=>{try{do{job.again=false;await handleTab(job.tab,job.owned);}while(job.again);await publishStatus();}
+ catch(e){hostError='Lecture directe : '+String(e.message||e);}
+ finally{liveJobs.delete(tab.id);}})();
+}
+// ---------- Messages de la fenêtre de l'extension ----------
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m || sender.id !== chrome.runtime.id) return;
+  if(m.type==='counter-changed' && sender.tab && channelOf(sender.tab.url)){
+    queueLive(sender.tab);reply({ok:true});return;
+  }
+  if (m.type === 'forget' && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
+    (async () => {
+      const { known = {} } = await get('known'); delete known[m.channel]; await store({ known });
+      delete view[m.channel]; delete lastCount[m.channel]; cooldown[m.channel] = Date.now() + 86400000;
+      reply({ ok: true });
+    })(); return true;
+  }
+  if (m.type === 'retry') {
+    attempt = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    connect(); poll().then(() => reply({ ok: true })); return true;
+  }
+});
+
+// A zoom/navigation event wakes only its tab; other counters continue reading.
+chrome.tabs.onZoomChange?.addListener(async change=>{
+ try{const tab=await chrome.tabs.get(change.tabId);if(channelOf(tab.url))queueLive(tab);}catch{}
+});
+chrome.tabs.onUpdated?.addListener((id,change,tab)=>{
+ if(change.status==='complete'&&channelOf(tab.url))queueLive(tab);
+});
+// Closing a managed Studio window (including app shutdown) must not immediately
+// reopen it while the service worker is still waiting for the offline ACK.
+function noteClosedTab(tabId,records){
+ for(const [key,record] of Object.entries(records))if(record.tabId===tabId){
+  const channel=key.split(':')[0];if(/^UC[A-Za-z0-9_-]{20,30}$/.test(channel))lastOpen[channel]=Date.now();
+ }
+}
+chrome.tabs.onRemoved?.addListener(tabId=>{
+ const channel=tabChannels.get(tabId);if(channel)lastOpen[channel]=Date.now();tabChannels.delete(tabId);delete readAt[tabId];delete steady[tabId];delete prepared[tabId];
+ noteClosedTab(tabId,docked);
+ chrome.storage.session.get('docked').then(value=>noteClosedTab(tabId,value.docked||{})).catch(()=>{});
+});
+// ---------- Démarrage / réveil ----------
+chrome.alarms.create('sublycount-keepalive', { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sublycount-keepalive') { connect(); poll(); } });
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+connect();
+setInterval(poll, POLL_MS);
+poll();

@@ -1,0 +1,26 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>SublyCount</title>
+<style>
+body{width:350px;font:14px system-ui;background:#111c31;color:#fff;padding:16px;margin:0}
+h1{font-size:18px;color:#65b9ff;margin:0 0 10px}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.dot{width:11px;height:11px;border-radius:50%;background:#888;flex:none}.ok{background:#2fd16b}.warn{background:#f5b53d}.bad{background:#ee5b5b}
+small,.muted{color:#bad3ef}
+.ch{background:#182a49;border-radius:8px;padding:9px 10px;margin:7px 0}
+.ch b{font-size:20px}
+button,input{box-sizing:border-box;width:100%;padding:8px;margin:5px 0;border-radius:7px;border:1px solid #36649a}
+button{background:#1164c8;color:#fff;cursor:pointer}button.s{background:#243247}
+details{margin-top:10px}summary{cursor:pointer;color:#bad3ef}
+#status{white-space:pre-line;line-height:1.45}
+</style>
+<h1>SublyCount · extension 2.15</h1>
+<div class="row"><span id="dot" class="dot"></span><span id="link">Vérification…</span></div>
+<div id="channels"></div>
+<p class="muted" id="hint"></p>
+<button id="retry" class="s">Reconnecter maintenant</button>
+<small>Seuls le nombre exact, l'identifiant public de la chaîne et l'adresse de la page Studio sont transmis, sur ce PC. Aucun mot de passe, cookie ou jeton.</small>
+<details><summary>Liaison manuelle (dépannage, version 1.9)</summary>
+<input id="key" type="password" placeholder="Clé locale du logiciel (64 caractères)" autocomplete="off">
+<button id="one">Utiliser cet onglet pour le compte 1</button>
+<button id="two">Utiliser cet onglet pour le compte 2</button>
+<p id="status"></p></details>
+<script src="popup.js"></script></html>

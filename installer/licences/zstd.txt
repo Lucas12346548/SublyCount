@@ -1,0 +1,2 @@
+zstd, Copyright (c) Meta Platforms, Inc. and affiliates, licence BSD à 3 clauses. https://github.com/facebook/zstd
+Les bibliothèques Rust utilisées sont listées dans installer/Cargo.lock avec leurs licences sur https://crates.io.

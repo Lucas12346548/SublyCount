@@ -1,0 +1,83 @@
+# À chaque tag v*, compile l'installateur, le teste sur un vrai Windows, puis publie la version.
+name: Publication
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # lance la compilation et les tests sans rien publier
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Le tag correspond au fichier VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(tr -d '\r\n ' < VERSION)"
+      - name: Outils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+      - name: Tests de la logique
+        run: |
+          g++ -std=c++17 -o /tmp/tests app/tests/tests.cpp && /tmp/tests
+          for f in extension/tests/*.cjs; do node "$f"; done
+      - name: Installateur
+        shell: pwsh
+        env:
+          UPDATE_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PASSWORD: ${{ secrets.SIGN_PASSWORD }}
+        run: |
+          if ($env:SIGN_PFX_BASE64) {
+            $env:SIGN_PFX = Join-Path $env:RUNNER_TEMP 'certificat.pfx'
+            [IO.File]::WriteAllBytes($env:SIGN_PFX, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          }
+          try { ./build_installer.ps1 } finally { if ($env:SIGN_PFX) { Remove-Item -Force $env:SIGN_PFX } }
+      - name: Tests du moteur, compilés ici et lancés sur Windows
+        run: |
+          cd installer
+          SUBLYCOUNT_PAYLOAD="$PWD/payload" cargo test --locked --no-run --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/debug/deps/SublyCountSetup-*.exe ../dist/tests-moteur.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  tester:
+    needs: compiler
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Moteur
+        run: ./dist/tests-moteur.exe
+      - name: Installation, réparation et désinstallation réelles
+        run: ./installer/tester_windows.ps1 -Installateur dist/SublyCountSetup.exe
+
+  publier:
+    needs: tester
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          rm dist/tests-moteur.exe
+          (cd dist && sha256sum -c SublyCountSetup.exe.sha256)
+          awk -v v="## Version ${GITHUB_REF_NAME#v}" '$0==v{p=1;next} /^## /{p=0} p' CHANGEMENTS.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "SublyCount ${GITHUB_REF_NAME#v}" --notes-file notes.md
