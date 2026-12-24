@@ -9,8 +9,8 @@ $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount'
 $dossier = Join-Path $env:LOCALAPPDATA 'Essai été\Sous dossier\SublyCount'
 $bureau = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SublyCount.lnk'
 if (Test-Path $cle) { throw 'SublyCount est déjà installé ici. Lance ce test sur un autre PC.' }
-function Verifier($condition, $texte) { if (-not $condition) { Get-Content (Join-Path $env:TEMP 'sublycount_setup.log') -Encoding UTF8 | Select-Object -Last 30; throw "Échec : $texte" }; Write-Host "ok  $texte" }
-function Installer { (Start-Process $exe -ArgumentList "/S /D=$dossier" -Wait -PassThru).ExitCode }
+function Verifier($condition, $texte) { if (-not $condition) { Get-Content (Join-Path $env:TEMP 'sublycount_setup.log') -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 30; throw "Échec : $texte" }; Write-Host "ok  $texte" }
+function Installer { $code = (Start-Process $exe -ArgumentList "/S /D=$dossier" -Wait -PassThru).ExitCode; Write-Host "code $code"; $code }
 function Fichiers {
     foreach ($l in Get-Content (Join-Path $dossier 'sublycount-install.txt') -Encoding UTF8 | Where-Object { $_ -like 'fichier=*' }) {
         $sha, $nom = $l.Substring(8).Split(' ', 2)

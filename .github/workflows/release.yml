@@ -18,6 +18,9 @@ permissions:
 jobs:
   compiler:
     runs-on: ubuntu-24.04
+    env:
+      # Version fixe : avec la 1.101.0, l'installateur s'arrête dès son lancement.
+      RUST: 1.100.1
     steps:
       - uses: actions/checkout@v4
       - name: Le tag correspond au fichier VERSION
@@ -28,8 +31,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
-          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
-          rustup default stable
+          rustup toolchain install "$RUST" --no-self-update --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST"
       - name: Tests de la logique
         run: |
           g++ -std=c++17 -o /tmp/tests app/tests/tests.cpp && /tmp/tests
