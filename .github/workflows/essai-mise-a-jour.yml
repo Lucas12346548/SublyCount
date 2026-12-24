@@ -1,0 +1,62 @@
+# Essai sur un vrai Windows : la version précédente publiée télécharge la dernière depuis GitHub,
+# vérifie sa signature et s'installe, comme quand on clique sur le bouton de mise à jour.
+name: Essai de la mise à jour publiée
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/essai-mise-a-jour.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Mettre à jour depuis la version précédente
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tags = @(gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          $derniere = $tags[0].TrimStart('v'); $avantDerniere = $tags[1]
+          gh release download $avantDerniere -R $env:GITHUB_REPOSITORY -p SublyCountSetup.exe -D ancien
+          $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount'
+
+          $p = Start-Process 'ancien\SublyCountSetup.exe' -ArgumentList '/S' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(120000) -or $p.ExitCode -ne 0) { throw "installation de $avantDerniere ratée" }
+          $exe = Join-Path (Get-ItemProperty $cle).InstallLocation 'SublyCount.exe'
+          Write-Host "Version installée : $((Get-ItemProperty $cle).DisplayVersion)"
+          $avant = (Get-FileHash $exe).Hash
+
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 6
+          if ($app.HasExited) { throw "le logiciel ne démarre pas" }
+
+          # Le logiciel installé cherche, télécharge, vérifie et lance l'installateur.
+          $maj = Start-Process $exe -ArgumentList '--maj-installer' -PassThru
+          $null = $maj.Handle
+          if (-not $maj.WaitForExit(180000)) { throw "le téléchargement ne finit pas" }
+          if ($maj.ExitCode -ne 0) { throw "mise à jour refusée, code $($maj.ExitCode)" }
+          Write-Host "Téléchargement et signature vérifiés."
+          Start-Sleep 3
+          $setup = Get-Process SublyCountSetup -ErrorAction SilentlyContinue
+          if (-not $setup) { throw "l'installateur n'a pas été lancé" }
+
+          # Quand on clique sur le bouton, le logiciel se ferme tout seul. Ici on le ferme à sa place.
+          $app.Refresh()
+          if (-not $app.HasExited) { $null = $app.CloseMainWindow() }
+          foreach ($s in $setup) { if (-not $s.WaitForExit(120000)) { throw "l'installateur ne finit pas" } }
+          Start-Sleep 5
+          $version = (Get-ItemProperty $cle).DisplayVersion
+          if ($version -ne $derniere) { throw "version installée $version au lieu de $derniere" }
+          if ((Get-FileHash $exe).Hash -eq $avant) { throw "le programme n'a pas été remplacé" }
+          if (-not $app.HasExited) { throw "l'ancien logiciel tourne encore" }
+          if (-not (Get-Process SublyCount -ErrorAction SilentlyContinue)) { throw "le logiciel n'a pas été relancé" }
+          Write-Host "Mise à jour vers $version : programme remplacé et relancé."
+          Get-Process SublyCount | Stop-Process -Force
