@@ -2,7 +2,18 @@
 
 # SublyCount
 
-Un logiciel Windows libre et léger qui affiche tes abonnés YouTube en direct, dans une fenêtre et dans OBS.
+<p align="center"><b>Un logiciel Windows libre et léger qui affiche tes abonnés YouTube en direct, dans une fenêtre et dans OBS.</b></p>
+
+<p align="center">
+<a href="https://github.com/Lucas12346548/SublyCount/releases/latest"><img src="https://img.shields.io/github/v/release/Lucas12346548/SublyCount?label=version&color=0a84ff" alt="Dernière version"></a>
+<a href="https://github.com/Lucas12346548/SublyCount/releases"><img src="https://img.shields.io/github/downloads/Lucas12346548/SublyCount/total?label=t%C3%A9l%C3%A9chargements&color=0a84ff" alt="Nombre de téléchargements"></a>
+<img src="https://img.shields.io/badge/Windows-10%20et%2011%2C%2064%20bits-0a84ff" alt="Windows 10 et 11, 64 bits">
+<a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0a84ff" alt="Licence MIT"></a>
+</p>
+
+<p align="center"><a href="https://github.com/Lucas12346548/SublyCount/releases/latest/download/SublyCountSetup.exe"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger%20pour%20Windows-0a84ff?style=for-the-badge" height="46" alt="Télécharger pour Windows"></a></p>
+
+<p align="center"><a href="#installation-en-images">Installer</a> · <a href="#dans-obs">OBS</a> · <a href="#réglages">Réglages</a> · <a href="#mises-à-jour">Mises à jour</a></p>
 
 Il lit le nombre exact de YouTube Studio dans ton navigateur, là où tu es déjà connecté. Aucune clé API, aucun mot de passe, aucune publicité, aucune télémétrie.
 
