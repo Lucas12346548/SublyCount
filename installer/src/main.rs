@@ -1,4 +1,4 @@
-// SublyCountSetup.exe : installe, met à jour, répare et désinstalle SublyCount.
+// SublyCount-<version>.exe : installe, met à jour, répare et désinstalle SublyCount.
 // /S silencieux · /D=dossier · /uninstall · /modifier · /purge (avec /uninstall, efface aussi les réglages)
 #![windows_subsystem = "windows"]
 mod charge;

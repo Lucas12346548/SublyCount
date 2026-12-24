@@ -10,7 +10,7 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
-const CODE = '2.18.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
+const CODE = '2.19.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
@@ -305,7 +305,7 @@ async function checkRecent(){
 async function sample(tab) {
   const run = () => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
     scan: globalThis.sublycountLive?.rescan(),
-    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.18.0' ? globalThis.sublycountLocate(false) : null,
+    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.19.0' ? globalThis.sublycountLocate(false) : null,
     hidden: document.hidden, ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off'
   }) });
   try {
@@ -402,9 +402,9 @@ async function handleTab(tab, owned) {
   // Première lecture d'une page : deux fois le même nombre, sauf s'il est déjà connu. Un compteur qui défile encore n'est jamais envoyé.
   if (!readAt[tab.id]) {
     const { counts = {} } = await get('counts'), s = settling[tab.id];
-    if (counts[channel] !== out.r.value && !(s && s.value === out.r.value && Date.now() - s.at >= 350)) {
+    if (counts[channel] !== out.r.value && !(s && s.value === out.r.value && Date.now() - s.at >= 160)) {
       if (!s || s.value !== out.r.value) settling[tab.id] = { value: out.r.value, at: Date.now() };
-      setTimeout(() => chrome.tabs.get(tab.id).then(t => queueLive(t, owned)).catch(() => {}), 380); return;
+      setTimeout(() => chrome.tabs.get(tab.id).then(t => queueLive(t, owned)).catch(() => {}), 180); return;
     }
     delete settling[tab.id];
   }

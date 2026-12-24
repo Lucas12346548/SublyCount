@@ -1,5 +1,5 @@
 ﻿<#
-Teste SublyCountSetup.exe sur un vrai Windows, en mode silencieux : installation neuve, réparation, désinstallation.
+Teste l'installateur sur un vrai Windows, en mode silencieux : installation neuve, réparation, désinstallation.
 S'arrête si SublyCount est déjà installé, pour ne pas toucher à ta version.
 #>
 param([Parameter(Mandatory)][string]$Installateur)

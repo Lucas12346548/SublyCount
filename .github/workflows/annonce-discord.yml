@@ -73,7 +73,8 @@ jobs:
 
           images = f"https://raw.githubusercontent.com/{depot}/main/images"
           titre = r["name"] or f"{nom} {r['tag_name']}"
-          exe = [a for a in r["assets"] if re.search(r"(setup|installateur).*\.exe$", a["name"], re.I)]
+          exe = [a for a in r["assets"] if a["name"].lower().endswith(".exe")]
+          exe.sort(key=lambda a: a["name"] == "SublyCountSetup.exe")  # le fichier avec la version d'abord
           champs = [{"name": "🏷️ Version", "value": r["tag_name"].removeprefix("v"), "inline": True}]
           boutons = [{"type": 2, "style": 5, "label": "Voir sur GitHub", "emoji": {"name": "✨"}, "url": r["html_url"]}]
           if exe:

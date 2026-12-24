@@ -68,7 +68,7 @@ jobs:
       - name: Moteur
         run: ./dist/tests-moteur.exe
       - name: Installation, réparation et désinstallation réelles
-        run: ./installer/tester_windows.ps1 -Installateur dist/SublyCountSetup.exe
+        run: ./installer/tester_windows.ps1 -Installateur (Get-Item dist/SublyCount-*.exe).FullName
 
   publier:
     needs: tester
@@ -91,6 +91,9 @@ jobs:
             exit 0
           fi
           rm dist/tests-moteur.exe
-          (cd dist && sha256sum -c SublyCountSetup.exe.sha256)
+          shopt -s nullglob # la fiche de mise à jour n'existe pas sans la clé
+          (cd dist && sha256sum -c "SublyCount-$version.exe.sha256")
+          # Les versions 1.45 et avant cherchent leur mise à jour sous l'ancien nom.
+          mkdir compat && cp "dist/SublyCount-$version.exe" compat/SublyCountSetup.exe
           awk -v v="## Version $version" '$0==v{p=1;next} /^## /{p=0} p' CHANGEMENTS.md > notes.md
-          gh release create "v$version" dist/* --target "$GITHUB_SHA" --latest --title "SublyCount $version" --notes-file notes.md
+          gh release create "v$version" "dist/SublyCount-$version.exe#SublyCount $version pour Windows" "dist/SublyCount-$version.exe.sha256" dist/sublycount-update.txt* "compat/SublyCountSetup.exe#Fichier interne pour les anciennes versions" --target "$GITHUB_SHA" --latest --title "SublyCount $version" --notes-file notes.md

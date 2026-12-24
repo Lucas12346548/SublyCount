@@ -310,6 +310,8 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
     }
     if d.desinstaller || d.modifier {
         f.set_titre_barre(if d.desinstaller { "Désinstallation de SublyCount" } else { "Modification de SublyCount" }.into());
+    } else {
+        f.set_titre_barre(concat!("Installation de SublyCount ", env!("SUBLYCOUNT_VERSION")).into());
     }
     if d.desinstaller {
         f.set_ecran(Ecran::Desinstallation);

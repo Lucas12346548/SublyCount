@@ -24,10 +24,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tags = @(gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
           $derniere = $tags[0].TrimStart('v'); $avantDerniere = $tags[1]
-          gh release download $avantDerniere -R $env:GITHUB_REPOSITORY -p SublyCountSetup.exe -D ancien
+          gh release download $avantDerniere -R $env:GITHUB_REPOSITORY -p 'SublyCount*.exe' -D ancien
+          $ancien = @(Get-ChildItem ancien -Filter 'SublyCount*.exe')[0].FullName
           $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount'
 
-          $p = Start-Process 'ancien\SublyCountSetup.exe' -ArgumentList '/S' -PassThru
+          $p = Start-Process $ancien -ArgumentList '/S' -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(120000) -or $p.ExitCode -ne 0) { throw "installation de $avantDerniere ratée" }
           $exe = Join-Path (Get-ItemProperty $cle).InstallLocation 'SublyCount.exe'

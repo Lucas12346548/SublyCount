@@ -1,5 +1,5 @@
 ﻿<#
-Construit SublyCountSetup.exe en une commande : .\build_installer.ps1
+Construit SublyCount-<version>.exe en une commande : .\build_installer.ps1
 Options, toutes facultatives, lues dans l'environnement :
   UPDATE_REPO              dépôt GitHub, par exemple pseudo/sublycount
   UPDATE_SIGNING_KEY       clé privée PEM qui signe les mises à jour (PowerShell 7). La clé publique en est tirée.
@@ -117,12 +117,15 @@ try {
 } finally { Pop-Location }
 
 Etape 'Livraison'
-$exe = Join-Path $sortie 'SublyCountSetup.exe'
+# Le nom dit la version. Le dossier ne garde que celle-ci.
+$nom = "SublyCount-$version.exe"
+Get-ChildItem $sortie -File | Where-Object { $_.Name -match '^SublyCount.*\.exe(\.sha256)?$' } | Remove-Item -Force
+$exe = Join-Path $sortie $nom
 Copy-Item -Force (Join-Path $racine "installer/target/$cible/release/SublyCountSetup.exe") $exe
 Signer $exe
 $sha = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()
 $taille = (Get-Item $exe).Length
-EcrireTexte "$exe.sha256" "$sha  SublyCountSetup.exe`n"
+EcrireTexte "$exe.sha256" "$sha  $nom`n"
 $fiche = Join-Path $sortie 'sublycount-update.txt'
 if (Test-Path $fiche) { Remove-Item $fiche }
 if ($cle) {
@@ -132,6 +135,6 @@ if ($cle) {
     EcrireTexte $fiche "version=$version`nsize=$taille`nsha256=$sha`nsignature=$signature`n"
 }
 $utile = (Get-ChildItem $charge -Recurse -File | Measure-Object Length -Sum).Sum
-Write-Host ("SublyCountSetup.exe : {0:N2} Mo. Fichiers de l'application avant compression : {1:N2} Mo." -f ($taille / 1MB), ($utile / 1MB))
+Write-Host ("$nom : {0:N2} Mo. Fichiers de l'application avant compression : {1:N2} Mo." -f ($taille / 1MB), ($utile / 1MB))
 Write-Host "SHA-256 : $sha"
 Write-Host "Dossier : $sortie"

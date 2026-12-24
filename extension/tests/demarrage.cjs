@@ -4,7 +4,7 @@ const C='UC'+'a'.repeat(22),url=`https://studio.youtube.com/channel/${C}/analyti
 const copy=v=>JSON.parse(JSON.stringify(v)),area=d=>({d,get:async()=>copy(d),set:async o=>{Object.assign(d,copy(o));}});
 const local=area({known:{[C]:{url}}}),session=area({}),sent=[],created=[],reloaded=[],on={};let tabs=[],next=10,value='2200',readable=true,poll;
 const ev=n=>({addListener:f=>{on[n]=f;}});
-const chrome={runtime:{id:'x',getURL:p=>'chrome-extension://x/'+p,getManifest:()=>({version:'2.18.0'}),connectNative:()=>({postMessage:m=>sent.push(m),onMessage:ev('host'),onDisconnect:ev('end')}),onMessage:ev('message'),onStartup:ev(),onInstalled:ev(),reload(){}},
+const chrome={runtime:{id:'x',getURL:p=>'chrome-extension://x/'+p,getManifest:()=>({version:'2.19.0'}),connectNative:()=>({postMessage:m=>sent.push(m),onMessage:ev('host'),onDisconnect:ev('end')}),onMessage:ev('message'),onStartup:ev(),onInstalled:ev(),reload(){}},
  storage:{local,session},alarms:{create(){},onAlarm:ev()},
  windows:{get:async id=>({id,type:'popup'}),getAll:async()=>[],create:async o=>{const id=next++,t={id:next++,windowId:id,url:decodeURIComponent(o.url.split('|')[1]),status:'complete',autoDiscardable:false};tabs.push(t);created.push(o);return{id,tabs:[t]};}},
  tabs:{query:async q=>tabs.filter(t=>!q.windowId||t.windowId===q.windowId),get:async id=>{const t=tabs.find(t=>t.id===id);if(!t)throw Error('absent');return t;},update:async()=>{},create:async()=>{throw Error('onglet interdit');},reload:async id=>reloaded.push(id),remove:async id=>{tabs=tabs.filter(t=>t.id!==id);on.removed(id);},getZoomSettings:async()=>({mode:'automatic',scope:'per-tab'}),setZoomSettings:async()=>{},onRemoved:ev('removed'),onUpdated:ev('updated'),onZoomChange:ev()},

@@ -60,7 +60,7 @@ inline int UpdateProcess(bool install) {
  i64 version = VersionNumber(r.version); if (version <= VersionNumber(APP_VERSION)) { Tell(UpNone, 0); return 0; } if (!install) { Tell(UpAvailable, version); return 0; }
  Wide folder = P().data + L"\\maj", file = folder + L"\\SublyCountSetup.exe"; MakeFolder(folder);
  HANDLE f = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) { Tell(UpError, 1); return 3; }
- i64 got = 0, shown = -1; bool ok = Fetch(repo + "download/v" + r.version + "/SublyCountSetup.exe", [&](BYTE* p, DWORD n) { DWORD w; got += n; if (got > r.size || !WriteFile(f, p, n, &w, nullptr) || w != n) return false; if (got * 100 / r.size != shown) Tell(UpProgress, shown = got * 100 / r.size); return true; }) && got == r.size; CloseHandle(f);
+ i64 got = 0, shown = -1; bool ok = Fetch(repo + "download/v" + r.version + "/SublyCount-" + r.version + ".exe", [&](BYTE* p, DWORD n) { DWORD w; got += n; if (got > r.size || !WriteFile(f, p, n, &w, nullptr) || w != n) return false; if (got * 100 / r.size != shown) Tell(UpProgress, shown = got * 100 / r.size); return true; }) && got == r.size; CloseHandle(f);
  // Le fichier reste ouvert en lecture seule pendant le contrôle et le lancement : personne ne peut le remplacer entre les deux.
  HANDLE g = ok ? CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr) : INVALID_HANDLE_VALUE; ok = g != INVALID_HANDLE_VALUE;
  if (ok) { Sha256 s; static BYTE b[65536]; DWORD n = 0; while ((ok = ReadFile(g, b, sizeof b, &n, nullptr)) && n) if (!s.Add(b, n)) { ok = false; break; } BYTE have[32], want[32]; ok = ok && s.End(have) && FromHex(r.sha, want, 32) && !memcmp(have, want, 32); }

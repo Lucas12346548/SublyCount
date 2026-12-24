@@ -1,5 +1,10 @@
 # Changements
 
+## Version 1.46.0
+1. Le fichier à télécharger porte maintenant le nom et la version : `SublyCount-1.46.0.exe`. La version est aussi écrite en haut de l'installateur.
+2. Démarrage encore un peu plus court : le navigateur travaille avant même que la fenêtre s'affiche, et le premier nombre est confirmé deux fois plus vite.
+3. Le journal note le temps du premier nombre à chaque lancement.
+
 ## Version 1.45.0
 1. Fermer puis rouvrir SublyCount : les pages reviennent tout de suite. L'extension les bloquait pendant 20 secondes.
 2. Navigateur ouvert : l'extension est prévenue dès que le logiciel démarre et la fenêtre s'intègre avant le chargement de YouTube Studio.

@@ -11,7 +11,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0a84ff" alt="Licence MIT"></a>
 </p>
 
-<p align="center"><a href="https://github.com/Lucas12346548/SublyCount/releases/latest/download/SublyCountSetup.exe"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger%20pour%20Windows-0a84ff?style=for-the-badge" height="46" alt="Télécharger pour Windows"></a></p>
+<p align="center"><a href="https://github.com/Lucas12346548/SublyCount/releases/latest"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger%20pour%20Windows-0a84ff?style=for-the-badge" height="46" alt="Télécharger pour Windows"></a></p>
 
 <p align="center"><a href="#installation-en-images">Installer</a> · <a href="#dans-obs">OBS</a> · <a href="#réglages">Réglages</a> · <a href="#mises-à-jour">Mises à jour</a></p>
 
@@ -98,8 +98,8 @@ Ouverture des pages au démarrage, pause de l'affichage dans OBS, état de tes d
 
 | Commande | Effet |
 |---|---|
-| `SublyCountSetup.exe /S` | installe ou met à jour sans fenêtre |
-| `SublyCountSetup.exe /S /D=D:\Mes logiciels\SublyCount` | choisit le dossier, à écrire en dernier |
+| `SublyCount-1.46.0.exe /S` | installe ou met à jour sans fenêtre |
+| `SublyCount-1.46.0.exe /S /D=D:\Mes logiciels\SublyCount` | choisit le dossier, à écrire en dernier |
 | `sublycount-uninstall.exe /uninstall /S` | désinstalle et garde les réglages |
 | `sublycount-uninstall.exe /uninstall /S /purge` | désinstalle et efface les réglages |
 
@@ -137,7 +137,7 @@ Une seule fois :
 2. Ajoute les nouveautés dans `CHANGEMENTS.md`, sous `## Version 1.43.0`.
 3. Envoie le changement sur `main`. C'est tout.
 
-GitHub compile, teste sur Windows, puis publie tout seul `SublyCountSetup.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
+GitHub compile, teste sur Windows, puis publie tout seul `SublyCount-1.43.0.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
 
 Pour signer aussi les `.exe` avec un certificat Windows, ajoute les secrets `SIGN_PFX_BASE64` (le fichier .pfx en base64) et `SIGN_PASSWORD`.
 
