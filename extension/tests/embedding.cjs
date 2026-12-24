@@ -2,13 +2,15 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
 const channel='UC'+'a'.repeat(22),other='UC'+'b'.repeat(22),token='a'.repeat(32);
 const page=(c,x='')=>`https://studio.youtube.com/channel/${c}/analytics/hub_overview/explore?entity_type=CHANNEL&entity_id=${c}&explore_type=SUBSCRIBERS${x}`;
-const local={known:{[channel]:{url:page(channel)},[other]:{url:page(other)}}},session={},messages=[],created=[],removed=[],scripts=[];
+// La page d'attente porte le jeton, puis laisse la place à YouTube Studio.
+const studio=u=>{const m=/^chrome-extension:\/\/x\/ouvre\.html#([a-f0-9]{32})\|(.+)$/.exec(u);assert(m,u);return decodeURIComponent(m[2]);};
+const local={counts:{[channel]:'2201'},known:{[channel]:{url:page(channel)},[other]:{url:page(other)}}},session={},messages=[],created=[],removed=[],scripts=[];
 const types={1:'normal',2:'app'};let next=500;
 let tabs=[{id:10,windowId:1,url:page(channel),status:'complete'},{id:11,windowId:1,url:'https://example.com/',status:'complete'},{id:20,windowId:2,url:page(other),status:'complete'}];
 const event={addListener(){}},storage=d=>({get:async k=>JSON.parse(JSON.stringify(typeof k==='string'?{[k]:d[k]}:Object.fromEntries(k.map(x=>[x,d[x]])))),set:async v=>Object.assign(d,JSON.parse(JSON.stringify(v)))});
-const chrome={runtime:{id:'x',getManifest:()=>({version:'2.17.0'}),connectNative:()=>({postMessage:m=>messages.push(m),onMessage:event,onDisconnect:event}),onMessage:event,onStartup:event,onInstalled:event},
+const chrome={runtime:{id:'x',getURL:p=>'chrome-extension://x/'+p,getManifest:()=>({version:'2.18.0'}),connectNative:()=>({postMessage:m=>messages.push(m),onMessage:event,onDisconnect:event}),onMessage:event,onStartup:event,onInstalled:event},
  storage:{local:storage(local),session:storage(session)},alarms:{create(){},onAlarm:event},
- windows:{get:async id=>({id,type:types[id]||'popup'}),getAll:async()=>[{id:1}],create:async o=>{const id=next++,tab={id:next++,windowId:id,url:o.url,status:'complete'};types[id]=o.type;created.push(o);tabs.push(tab);return {id,tabs:[tab]};}},
+ windows:{get:async id=>({id,type:types[id]||'popup'}),getAll:async()=>[{id:1}],create:async o=>{const id=next++,tab={id:next++,windowId:id,url:studio(o.url),status:'complete'};types[id]=o.type;created.push(o);tabs.push(tab);return {id,tabs:[tab]};}},
  tabs:{query:async q=>tabs.filter(t=>q.windowId?t.windowId===q.windowId:t.url.startsWith('https://studio.youtube.com/')),get:async id=>{const t=tabs.find(t=>t.id===id);if(!t)throw Error('absent');return t;},create:async()=>{throw Error('onglet interdit');},update:async()=>{},remove:async id=>{removed.push(id);tabs=tabs.filter(t=>t.id!==id);},getZoomSettings:async()=>({mode:'automatic',scope:'per-tab'}),setZoomSettings:async()=>{}},
  scripting:{executeScript:async o=>{if(o.args)scripts.push(o);return [{}];}}};
 const ctx={URL,Promise,Date,Map,Set,AbortController,console,setTimeout,clearTimeout,setInterval(){},navigator:{userAgent:'Chrome/157'},chrome};
@@ -18,7 +20,7 @@ vm.createContext(ctx);let src=fs.readFileSync(path.join(__dirname,'../background
  await pass();check(created.length===0&&scripts.length===0);
  const A={channel,slot:0,token},B={channel:other,slot:1,token:'b'.repeat(32)};
  await ctx.onHostMessage({type:'ack',state:'ok',embeds:[A,B]});await pass();
- check(created.length===1&&created[0].type==='popup'&&created[0].url===page(channel)); // compte 1 : nouvelle fenêtre
+ check(created.length===1&&created[0].type==='popup'&&created[0].url.includes('#'+token+'|')&&studio(created[0].url)===page(channel)); // compte 1 : nouvelle fenêtre
  check(session.docked[other+':1'].tabId===20);                                          // compte 2 : fenêtre --app adoptée
  check(removed.length===1&&removed[0]===10&&tabs.some(t=>t.id===11));                   // doublon fermé, autre onglet intact
  check(scripts.some(s=>s.args[0]===token)&&scripts.some(s=>s.args[0]===B.token));

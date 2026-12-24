@@ -14,7 +14,8 @@ static char body[MAX_IN], reply[MAX_OUT + 1];
 
 static BOOL ReadAll(void* p, DWORD n) { char* c = p; while (n) { DWORD r; if (!ReadFile(in, c, n, &r, NULL) || !r) return FALSE; c += r; n -= r; } return TRUE; }
 static BOOL WriteAll(const void* p, DWORD n) { const char* c = p; while (n) { DWORD r; if (!WriteFile(out, c, n, &r, NULL) || !r) return FALSE; c += r; n -= r; } return TRUE; }
-static BOOL Answer(const char* text, DWORD n) { return WriteAll(&n, 4) && WriteAll(text, n); }
+static CRITICAL_SECTION writing;
+static BOOL Answer(const char* text, DWORD n) { EnterCriticalSection(&writing); BOOL ok = WriteAll(&n, 4) && WriteAll(text, n); LeaveCriticalSection(&writing); return ok; }
 static BOOL ValidOrigin(char* o) {
  size_t n = strlen(o); if (n && o[n - 1] == '/') o[--n] = 0;
  if (n != 51 || strncmp(o, "chrome-extension://", 19)) return FALSE;
@@ -50,11 +51,14 @@ static const char* Forward(DWORD length, const char* origin) {
 }
 // L'installateur signale cet événement pour libérer le fichier. Le navigateur relance le relais ensuite.
 static DWORD WINAPI WaitStop(void* event) { WaitForSingleObject(event, INFINITE); ExitProcess(0); }
+// SublyCount signale son démarrage : l'extension est prévenue tout de suite au lieu d'attendre sa prochaine question.
+static DWORD WINAPI WaitStart(void* event) { static const char wake[] = "{\"type\":\"wake\"}"; for (;;) { WaitForSingleObject(event, INFINITE); if (!Answer(wake, sizeof wake - 1)) return 0; Sleep(1500); } }
 int main(int count, char** args) {
  if (count < 2 || !ValidOrigin(args[1])) return 2;
  in = GetStdHandle(STD_INPUT_HANDLE); out = GetStdHandle(STD_OUTPUT_HANDLE);
  FreeConsole(); // libère la fenêtre console invisible que Windows crée pour chaque relais
  HANDLE stop = CreateEventW(NULL, TRUE, FALSE, L"Local\\sublycountHostStop"); if (stop) CreateThread(NULL, 65536, WaitStop, stop, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+ InitializeCriticalSection(&writing); HANDLE start = CreateEventW(NULL, TRUE, FALSE, L"Local\\sublycountStarted"); if (start) CreateThread(NULL, 65536, WaitStart, start, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
  WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return 4;
  BOOL trimmed = FALSE;
  for (;;) {

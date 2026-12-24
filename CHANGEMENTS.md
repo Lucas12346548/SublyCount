@@ -1,5 +1,12 @@
 # Changements
 
+## Version 1.45.0
+1. Fermer puis rouvrir SublyCount : les pages reviennent tout de suite. L'extension les bloquait pendant 20 secondes.
+2. Navigateur ouvert : l'extension est prévenue dès que le logiciel démarre et la fenêtre s'intègre avant le chargement de YouTube Studio.
+3. Le nombre est lu dès qu'il s'affiche, sans attendre la fin du chargement de la page.
+4. Sans réseau au démarrage du PC, les pages se rechargent toutes seules.
+5. Relancer SublyCount pendant sa fermeture marche maintenant du premier coup.
+
 ## Version 1.44.0
 1. Démarrage plus rapide. Navigateur fermé : il s'ouvre tout de suite avec ta page, sans les 11 secondes d'attente.
 2. Les pages YouTube Studio entrent dans le logiciel pendant leur chargement, les deux en même temps.
