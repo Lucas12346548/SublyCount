@@ -3,12 +3,12 @@
 #include "ui.h"
 #include "update.h"
 #include <commdlg.h>
-#define EXTENSION "2.16.1"
+#define EXTENSION "2.17.0"
 enum View { Counter, Preview, Settings };
-enum { WM_LIVE = WM_APP + 1, WM_TRAY, WM_SHOWME, WM_UPDATE, TickTimer = 1, FrameTimer, CloseTimer, TrimTimer, UpdateTimer };
+enum { WM_LIVE = WM_APP + 1, WM_TRAY, WM_SHOWME, WM_UPDATE, TickTimer = 1, FrameTimer, CloseTimer, TrimTimer, UpdateTimer, StartTimer };
 enum Id { Slot0 = 1, Slot1, Disconnect, Connect, Install, ShowPreview, ObsLinks, UsefulLinks, Update, OpenSettings, AutoStart, Broadcast, Help, More, Extension, NewVersion, Reopen0 = 40, Reopen1, Ok = 60, Cancel, Alt, Copy0 = 70, Open0 = 80 };
 
-struct Source { HWND host = nullptr, win = nullptr; LONG_PTR style = 0; bool external = false, adopted = false, own = false, detached = false, leaving = false; i64 live = 0, opened = 0, tried = 0, shown = 0; Str browser, profile, error, log, last, lastNote; i64 lastAt = 0; };
+struct Source { HWND host = nullptr, win = nullptr; LONG_PTR style = 0; bool external = false, adopted = false, own = false, detached = false, leaving = false; i64 live = 0, opened = 0, launched = 0, tried = 0, shown = 0; Str browser, profile, error, log, last, lastNote; i64 lastAt = 0; };
 struct App {
  HWND h = nullptr; Screen ui; CRITICAL_SECTION lock; Link link; Server server; SourceFilter filter[2]; struct { i64 n = -1, at = 0; } ext[2];
  Source src[2]; DayCount day[2]; Json session; View view = Counter; int slot = 0; bool autoStart = true, casting = false, paused = false, closing = false, serverOk = false, prompting = false, saveSession = false; int closeStep = 0; i64 started = 0; int opening = 0; Str version; UINT taskbar = 0;
@@ -68,7 +68,7 @@ static Str Stage(int i) {
 }
 static void Adopt(int i) {
  Source& s = A.src[i]; if (!s.external || s.detached || s.leaving) return; if (s.adopted) { if (IsWindow(s.win)) return; s.adopted = false; s.win = nullptr; }
- if (Now() - s.tried < 450) return; s.tried = Now(); Search q; { Hold x; q = {A.link.token[i], nullptr, false}; } if (q.token.empty()) return; EnumWindows(FindMarked, (LPARAM)&q);
+ if (Now() - s.tried < 90) return; s.tried = Now(); Search q; { Hold x; q = {A.link.token[i], nullptr, false}; } if (q.token.empty()) return; EnumWindows(FindMarked, (LPARAM)&q);
  if (!q.found) { Log(i, "Page Studio non trouvée · " + Stage(i)); return; }
  Str e = Attach(i, q.found, true); s.error = e; if (e.empty()) { Log(i, "Page Studio intégrée"); InvalidateRect(s.host, nullptr, TRUE); } else { s.detached = true; Log(i, e); }
 }
@@ -151,7 +151,7 @@ static void AskChannel() {
 // ---------------------------------------------------------------- fenêtres secondaires
 static void ExtensionDialog() {
  Dialog d; d.Create(A.h, "Extension du navigateur", 640, 392); Wide folder = P().data + L"\\Extension";
- d.refresh = [&] { Str ver; bool on; { Hold x; ver = A.link.client; on = Now() - A.link.seen < 20000; } bool ok = on && ver == EXTENSION; std::vector<Item> v = {Txt(28, 20, 584, 28, ok ? "Extension connectée et à jour" : on ? "Extension " + ver + " connectée, version 2.16 attendue" : "Extension pas encore connectée", 18, ok ? Green : Amber, Bold), Txt(28, 58, 584, 190, "À faire une seule fois, dans le navigateur où tu es connecté à YouTube :\n\n1. Ouvre la page des extensions. Supprime l'ancienne version si elle est là, puis active le Mode développeur.\n2. Clique sur Charger l'extension non empaquetée.\n3. Colle le chemin copié dans la barre d'adresse, appuie sur Entrée, puis clique sur Sélectionner un dossier.\n\nElle se met ensuite à jour toute seule. Elle lit seulement le nombre d'abonnés et le dernier abonné public dans YouTube Studio.", 14, Text, Wrap), Btn(Ok, 28, 262, 286, 48, "Ouvrir la page des extensions", Primary), Btn(Copy0, 326, 262, 286, 48, d.result == 7 ? "Chemin copié" : "Copier le chemin du dossier", Primary), Btn(Alt, 28, 330, 180, 34, "Ouvrir le dossier"), Btn(Cancel, 492, 330, 120, 34, "Fermer")}; d.Put(v); };
+ d.refresh = [&] { Str ver; bool on; { Hold x; ver = A.link.client; on = Now() - A.link.seen < 20000; } bool ok = on && ver == EXTENSION; std::vector<Item> v = {Txt(28, 20, 584, 28, ok ? "Extension connectée et à jour" : on ? "Extension " + ver + " connectée, version 2.17 attendue" : "Extension pas encore connectée", 18, ok ? Green : Amber, Bold), Txt(28, 58, 584, 190, "À faire une seule fois, dans le navigateur où tu es connecté à YouTube :\n\n1. Ouvre la page des extensions. Supprime l'ancienne version si elle est là, puis active le Mode développeur.\n2. Clique sur Charger l'extension non empaquetée.\n3. Colle le chemin copié dans la barre d'adresse, appuie sur Entrée, puis clique sur Sélectionner un dossier.\n\nElle se met ensuite à jour toute seule. Elle lit seulement le nombre d'abonnés et le dernier abonné public dans YouTube Studio.", 14, Text, Wrap), Btn(Ok, 28, 262, 286, 48, "Ouvrir la page des extensions", Primary), Btn(Copy0, 326, 262, 286, 48, d.result == 7 ? "Chemin copié" : "Copier le chemin du dossier", Primary), Btn(Alt, 28, 330, 180, 34, "Ouvrir le dossier"), Btn(Cancel, 492, 330, 120, 34, "Fermer")}; d.Put(v); };
  d.click = [&](int id) {
   if (id == Cancel) d.done = true; else if (id == Copy0) { if (CopyText(d.h, U(folder))) d.result = 7; d.refresh(); } else if (id == Alt) OpenLink(d.h, folder);
   else { Source* s = nullptr; for (auto& x : A.src) if (!x.browser.empty()) { s = &x; break; } Wide exe; Str prof; if (s) { exe = W(s->browser); prof = s->profile; } else { auto l = FindProfiles(); if (!l.empty()) { exe = l[0].exe; prof = l[0].folder; } } if (exe.empty()) return; Str n = FileStem(exe), scheme = n == "brave" ? "brave" : n == "msedge" ? "edge" : "chrome"; Wide a = W((ProfileName(prof) ? "--profile-directory=\"" + prof + "\" " : Str()) + scheme + "://extensions"); ShellExecuteW(d.h, L"open", exe.c_str(), a.c_str(), nullptr, SW_SHOWNORMAL); }
@@ -211,10 +211,24 @@ static void ReadLive() {
  }
  if (changed) { SaveDay(); A.saveSession = true; Publish(); } Refresh();
 }
+// Un navigateur ouvert a une fenêtre de messages cachée. Elle existe quelques centaines de millisecondes après son lancement.
+static bool BrowserReady(const Str& exe) {
+ Wide want = W(exe); for (HWND h = nullptr; (h = FindWindowExW(HWND_MESSAGE, h, L"Chrome_MessageWindow", nullptr));) { DWORD pid = 0; GetWindowThreadProcessId(h, &pid); HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!p) continue; wchar_t b[1024]; DWORD n = 1024; bool same = QueryFullProcessImageNameW(p, 0, b, &n) && !_wcsicmp(b, want.c_str()); CloseHandle(p); if (same) return true; } return false;
+}
+// Démarrage. Navigateur fermé : il est lancé tout de suite avec la première page, l'extension ouvre l'autre.
+// Navigateur ouvert : l'extension prépare les pages. Si elle ne répond pas, le logiciel les ouvre lui-même.
+static void OpenPages() {
+ i64 now = Now(), age = now - A.started, seen; Str ready[2]; { Hold x; seen = A.link.seen; ready[0] = A.link.embed[0]; ready[1] = A.link.embed[1]; } bool left = false; const Source* first = nullptr;
+ for (int i = 0; i < 2; i++) {
+  Source& s = A.src[i]; if (!s.external) continue; if (s.adopted || s.launched || s.detached) { if (s.launched) first = &s; continue; }
+  bool go; if (first && first->browser == s.browser && first->profile == s.profile) go = now - first->launched > (ready[i].empty() ? 6000 : 12000); else if (first) go = now - first->launched > 3000 || BrowserReady(s.browser); else go = !BrowserReady(s.browser) || age > (seen ? 10000 : 4000);
+  if (go) { s.launched = now; Open(i); first = &s; } else left = true;
+ }
+ if (!left) A.opening = 0;
+}
 static void Tick() {
  if (A.closing) return; i64 now = Now(); for (int i = 0; i < 2; i++) { Adopt(i); Source& s = A.src[i]; if (s.leaving && now - s.opened > 1500) { HWND w = leavingWindow[i]; if (s.adopted) Release(i); if (IsWindow(w)) PostMessageW(w, WM_CLOSE, 0, 0); leavingWindow[i] = nullptr; s.leaving = false; s.detached = false; s.opened = 0; } }
- // Démarrage : l'extension prépare les pages si le navigateur tourne. Sinon il est lancé, une page après l'autre.
- if (A.opening) { bool all = true; for (auto& s : A.src) if (s.external && !s.adopted) all = false; if (all) A.opening = 0; else if (now - A.started > 12000 + (A.opening - 1) * 1500) { int i = A.opening - 1; if (A.src[i].external && !A.src[i].adopted) Open(i); A.opening = A.opening == 1 ? 2 : 0; } }
+ if (A.opening) OpenPages();
  Str v; { Hold x; v = A.link.client; } if (!v.empty() && v != A.version) { A.version = v; Log(0, "Extension " + v); }
  static bool told = false; if (!told) { Hold x; told = A.link.stuck; if (told) Log(0, "Aucun nombre reçu, relance de l'extension demandée"); }
  SaveLink(); if (A.saveSession) SaveSession(); bool wait; { Hold x; wait = std::any_of(A.link.pending.begin(), A.link.pending.end(), [](auto& p) { return !p.prompted; }); } if (wait && !A.prompting && !Dialog::Current() && !A.opening) AskChannel(); ReadLive();
@@ -250,7 +264,8 @@ static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
  switch (m) {
   case WM_GETMINMAXINFO: { RECT r{0, 0, 860, 560}; AdjustWindowRectEx(&r, WS_OVERLAPPEDWINDOW, FALSE, 0); ((MINMAXINFO*)l)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top}; return 0; }
   case WM_SIZE: if (w == SIZE_MINIMIZED) SetTimer(h, TrimTimer, 1500, nullptr); else if (A.src[1].host) { InvalidateRect(h, nullptr, FALSE); Refresh(); } return 0;
-  case WM_TIMER: if (w == TickTimer) Tick(); else if (w == FrameTimer) { A.ui.RedrawNumber(); if (!A.ui.number.Active()) KillTimer(h, FrameTimer); } else if (w == TrimTimer) { KillTimer(h, TrimTimer); TrimMemory(); } else if (w == UpdateTimer) { KillTimer(h, UpdateTimer); LookForUpdate(); } else if (w == CloseTimer) { CloseMarked(); if (++A.closeStep >= 2) DestroyWindow(h); } return 0;
+  case WM_TIMER: if (w == TickTimer) Tick(); else if (w == StartTimer) { // dix regards par seconde pendant l'ouverture, puis plus rien
+    bool wait = false; if (!A.closing) { if (A.opening) OpenPages(); for (int i = 0; i < 2; i++) { Adopt(i); wait |= A.src[i].external && !A.src[i].adopted; } } if (!wait || Now() - A.started > 45000) KillTimer(h, StartTimer); } else if (w == FrameTimer) { A.ui.RedrawNumber(); if (!A.ui.number.Active()) KillTimer(h, FrameTimer); } else if (w == TrimTimer) { KillTimer(h, TrimTimer); TrimMemory(); } else if (w == UpdateTimer) { KillTimer(h, UpdateTimer); LookForUpdate(); } else if (w == CloseTimer) { CloseMarked(); if (++A.closeStep >= 2) DestroyWindow(h); } return 0;
   case WM_LIVE: ReadLive(); return 0; case WM_UPDATE: OnUpdate((int)w, l); return 0; case WM_SHOWME: if (!A.closing) Restore(); return 0;
   case WM_TRAY: if (LOWORD(l) == WM_LBUTTONDBLCLK) Restore(); else if (LOWORD(l) == WM_RBUTTONUP) TrayMenu(); return 0;
   case WM_CLOSE: BeginClose(); return 0; case WM_ENDSESSION: if (w && !A.closing) { SaveSession(); SaveDay(); } return 0; case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -269,7 +284,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int show) {
  for (int i = 0; i < 2; i++) { A.src[i].host = CreateWindowExW(0, L"SublyCountHost", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 3000, 0, 804, 398, A.h, nullptr, inst, nullptr); SetWindowLongPtrW(A.src[i].host, GWLP_USERDATA, i); }
  A.server.key = LocalKey(); A.server.lock = &A.lock; A.server.link = &A.link; A.server.store = [](int i, i64 n, bool hidden) { i64 t = Now(); if (!A.filter[i].Accept(n, hidden, t)) return; bool news = A.ext[i].n != n; A.ext[i].n = n; A.ext[i].at = t; if (news) PostMessageW(A.h, WM_LIVE, 0, 0); }; Publish(); A.serverOk = A.server.Start();
  SyncExtension(P().data); bool ok = RegisterHost("com.sublycount.app"); if (IsFolder(P().old)) { if (IsFolder(P().old + L"\\Extension")) SyncExtension(P().old); RegisterHost("com.welloxx.duo"); } // une extension installée sous l'ancien nom continue de marcher
- if (!ok) Log(0, "Liaison avec le navigateur non enregistrée"); if (A.autoStart) A.opening = 1; A.taskbar = RegisterWindowMessageW(L"TaskbarCreated"); Tray(NIM_ADD); Refresh(); ShowWindow(A.h, show); UpdateWindow(A.h); SetTimer(A.h, TickTimer, 500, nullptr); SetTimer(A.h, TrimTimer, 4000, nullptr); if (UpdatesOn()) SetTimer(A.h, UpdateTimer, 10000, nullptr);
+ if (!ok) Log(0, "Liaison avec le navigateur non enregistrée"); if (A.autoStart) A.opening = 1; A.taskbar = RegisterWindowMessageW(L"TaskbarCreated"); Tray(NIM_ADD); Refresh(); ShowWindow(A.h, show); UpdateWindow(A.h); SetTimer(A.h, TickTimer, 500, nullptr); if (A.opening) { OpenPages(); SetTimer(A.h, StartTimer, 100, nullptr); } SetTimer(A.h, TrimTimer, 4000, nullptr); if (UpdatesOn()) SetTimer(A.h, UpdateTimer, 10000, nullptr);
  DropReplacedFiles();
  if (!A.serverOk) MessageBoxW(A.h, L"Le port local 18765 est déjà utilisé. Ferme l'autre logiciel, puis relance SublyCount.", L"SublyCount", MB_ICONWARNING);
  MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } CloseHandle(one); ExitProcess(0);

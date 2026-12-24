@@ -1,5 +1,9 @@
 # Changements
 
+## Version 1.44.0
+1. Démarrage plus rapide. Navigateur fermé : il s'ouvre tout de suite avec ta page, sans les 11 secondes d'attente.
+2. Les pages YouTube Studio entrent dans le logiciel pendant leur chargement, les deux en même temps.
+
 ## Version 1.43.3
 1. La fenêtre de l'extension dit maintenant que le nom du dernier abonné public est transmis au logiciel, sur ce PC.
 2. Images de la page du projet refaites avec la version actuelle.

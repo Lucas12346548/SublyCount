@@ -10,7 +10,7 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
-const CODE = '2.16.1';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
+const CODE = '2.17.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
@@ -81,7 +81,7 @@ async function onHostMessage(m) {
   lastAck = Date.now();
   embedRequests = Array.isArray(m.embeds) ? m.embeds.filter(e=>e&&/^UC[A-Za-z0-9_-]{20,30}$/.test(e.channel)&&/^[a-f0-9]{32}$/.test(e.token)&&(e.slot===0||e.slot===1)) : [];
   const wasOnline=appOnline;appOnline = m.state !== 'app_offline' && m.state !== 'closing';
-  if(!wasOnline&&appOnline)for(const channel of Object.keys(lastOpen))delete lastOpen[channel];
+  if(!wasOnline&&appOnline){for(const channel of Object.keys(lastOpen))delete lastOpen[channel];if(embedRequests.length)poll();} // logiciel ouvert : pages préparées sans attendre
   if (m.channel && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
     if (m.state === 'ignored') {
       cooldown[m.channel] = Date.now() + 300000;
@@ -138,8 +138,9 @@ async function rememberDock(key,record){
 // Fenêtre de l'application (--app) ou popup ne contenant que la page Studio de cette chaîne.
 async function freeWindow(channel,records,key){
  const used=new Set(Object.entries(records).filter(([k])=>k!==key).map(([,v])=>v.tabId));
- for(const candidate of await chrome.tabs.query({url:'https://studio.youtube.com/*'})){
-  if(channelOf(candidate.url)!==channel||used.has(candidate.id))continue;
+ // Une page que le logiciel vient d'ouvrir n'a encore que pendingUrl : elle compte déjà, sinon une deuxième s'ouvrirait.
+ for(const candidate of await chrome.tabs.query({})){
+  if(channelOf(candidate.url||candidate.pendingUrl)!==channel||used.has(candidate.id))continue;
   try{
    const w=await chrome.windows.get(candidate.windowId);if(w.type!=='app'&&w.type!=='popup')continue;
    if((await chrome.tabs.query({windowId:candidate.windowId})).length===1)return candidate;
@@ -165,12 +166,14 @@ async function embedOne(channel, request) {
   await rememberDock(key,{tabId:tab.id,windowId:tab.windowId});
   cleanUntil[channel]=Date.now()+30000;
  }
- if(tab.status==='loading'||channelOf(tab.url)===null)return; // marquée au prochain passage
+ if(channelOf(tab.url)===null)return; // marquée dès que l'adresse est connue
  // Page ouverte par une ancienne version : rechargée avant d'être marquée, sinon deux marqueurs se disputeraient le titre.
- if(!(await ensureLive(tab)))return;
+ // Page en cours de chargement : marquée tout de suite, le logiciel l'affiche pendant qu'elle se charge.
+ if(tab.status!=='loading'&&!(await ensureLive(tab)))return;
  await isolateZoom(tab.id);
  await chrome.tabs.update(tab.id,{autoDiscardable:false,active:true});
- await chrome.scripting.executeScript({target:{tabId:tab.id},args:[request.token],func:token=>{
+ await chrome.scripting.executeScript({target:{tabId:tab.id},injectImmediately:true,args:[request.token],func:token=>{
+  if(!document.head)return;
   const prefix='[SUBLYCOUNT:'+token+'] ';
   if(globalThis.sublycountWindowMarker?.token===token)return;
   if(globalThis.sublycountWindowMarker?.observer)globalThis.sublycountWindowMarker.observer.disconnect();
@@ -207,12 +210,12 @@ async function ensureDocks(tabs){
    try{await chrome.tabs.remove(record.tabId);}catch{}
   }
   const {known={}}=await get('known');
-  for(const channel of new Set(embedRequests.map(e=>e.channel))){
+  await Promise.all([...new Set(embedRequests.map(e=>e.channel))].map(async channel=>{
    // Seul le profil où cette chaîne a déjà été lue peut ouvrir sa page.
    const present=tabs.some(t=>channelOf(t.url)===channel);
-   if(!present&&(!known[channel]||Date.now()-(lastOpen[channel]||0)<15000))continue;
-   await ensureEmbedded(null,channel);
-  }
+   if(!present&&(!known[channel]||Date.now()-(lastOpen[channel]||0)<15000))return;
+   try{await ensureEmbedded(null,channel);}catch(e){hostError='Fenêtres : '+String(e.message||e);}
+  }));
   // Onglets en double restés dans le navigateur : fermés seulement juste après l'intégration.
   const now=await dockedRecords(),used=new Set(Object.values(now).map(r=>r.tabId));
   for(const tab of tabs){
@@ -290,7 +293,7 @@ async function checkRecent(){
 async function sample(tab) {
   const run = () => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
     scan: globalThis.sublycountLive?.rescan(),
-    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.16.1' ? globalThis.sublycountLocate(false) : null,
+    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.17.0' ? globalThis.sublycountLocate(false) : null,
     hidden: document.hidden, ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off'
   }) });
   try {
@@ -417,7 +420,7 @@ async function poll() {
   if (polling) return;
   polling = true; tick++;
   try {
-    if (port && (!appOnline || Date.now() - lastAck > 20000) && tick % 3 === 0) hello();
+    if (port && (!appOnline || Date.now() - lastAck > 20000 && tick % 3 === 0)) hello(); // logiciel fermé : guetté chaque seconde
     if (!port && !(await get('pairKey')).pairKey) { await publishStatus(); return; }
     let tabs = [];
     try { tabs = await chrome.tabs.query({ url: 'https://studio.youtube.com/*' }); } catch {}
@@ -487,6 +490,7 @@ chrome.tabs.onZoomChange?.addListener(async change=>{
 });
 chrome.tabs.onUpdated?.addListener((id,change,tab)=>{
  if(change.status==='complete'&&channelOf(tab.url))queueLive(tab);
+ else if(appOnline&&!scratch.has(id)&&channelOf(change.url||(change.status==='loading'?tab.url:'')))poll();
 });
 // Closing a managed Studio window (including app shutdown) must not immediately
 // reopen it while the service worker is still waiting for the offline ACK.
