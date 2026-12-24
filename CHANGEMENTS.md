@@ -1,5 +1,16 @@
 # Changements
 
+## Version 1.47.0
+1. La fenêtre s'affiche tout de suite avec le dernier nombre connu, marqué "mise à jour en cours". Le reste se prépare pendant ce temps.
+2. OBS reçoit un message seulement quand un nombre change, au lieu de demander trois fois par seconde.
+3. Un nouveau nombre arrive en moins d'une seconde. Le contrôle de la page passe à toutes les 3 secondes, avec moins de travail pour le navigateur.
+4. Une page Studio qui reçoit encore des données n'est plus rechargée pour vérification.
+5. Brave, Chrome, Edge, Opera, Vivaldi et Firefox sont trouvés par le registre Windows. Firefox est affiché comme non compatible.
+6. Navigateur fermé pendant que le logiciel tourne : il se rouvre tout seul, avec un délai qui augmente.
+7. Internet coupé et session Google expirée sont affichés clairement. Les pages reprennent après une coupure ou une sortie de veille.
+8. Tous les processus du logiciel s'arrêtent quand tu quittes, relais compris.
+9. L'aperçu fermé reprend une petite taille et rend sa mémoire. L'animation du nombre demande moins de calcul et s'arrête quand la fenêtre est réduite.
+
 ## Version 1.46.0
 1. Le fichier à télécharger porte maintenant le nom et la version : `SublyCount-1.46.0.exe`. La version est aussi écrite en haut de l'installateur.
 2. Démarrage encore un peu plus court : le navigateur travaille avant même que la fenêtre s'affiche, et le premier nombre est confirmé deux fois plus vite.

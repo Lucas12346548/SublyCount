@@ -208,13 +208,13 @@ struct Link {
  Str extVersion, appVersion;
  std::vector<Channel> channels; std::vector<Str> ignored; std::set<Str> sessionIgnored; std::vector<Pending> pending;
  i64 mute = 0; bool stuck = false; Str restart; // pages vues sans aucun nombre depuis mute
- Str token[2], embed[2], client; i64 seen = 0; bool closing = false, dirty = false;
+ Str token[2], embed[2], client; i64 seen = 0; bool offline = false, expired[2] = {}; /* internet coupé, session Google expirée */ bool closing = false, dirty = false;
 
  Str ChannelOf(int slot) const { for (auto& c : channels) if (c.slot == slot) return c.id; return ""; }
  int SlotOf(const Str& id) const { for (auto& c : channels) if (c.id == id) return c.slot; return -1; }
  bool IsIgnored(const Str& id) const { return sessionIgnored.count(id) || std::find(ignored.begin(), ignored.end(), id) != ignored.end(); }
  void Drop(const Str& id) { pending.erase(std::remove_if(pending.begin(), pending.end(), [&](const Pending& p) { return p.id == id; }), pending.end()); }
- void Forget(int slot) { channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const Channel& c) { return c.slot == slot; }), channels.end()); recent[slot] = Recent(); dirty = true; }
+ void Forget(int slot) { channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const Channel& c) { return c.slot == slot; }), channels.end()); recent[slot] = Recent(); expired[slot] = false; dirty = true; }
  void Assign(const Str& id, int slot, const Str& url) { Forget(slot); channels.push_back({id, url, slot}); ignored.erase(std::remove(ignored.begin(), ignored.end(), id), ignored.end()); sessionIgnored.erase(id); Drop(id); }
  void Ignore(const Str& id, bool forever) { Drop(id); if (!forever) sessionIgnored.insert(id); else if (!IsIgnored(id)) { ignored.push_back(id); dirty = true; } }
  void NotePending(const Str& id, const Str& count, const Str& url) { for (auto& p : pending) if (p.id == id) { p.count = count; if (!url.empty()) p.url = url; return; } if (pending.size() < 20) pending.push_back({id, url, count, false}); }
@@ -242,21 +242,24 @@ struct Link {
   Json m; if (!ParseJson(text, m) || m.type != Json::Object) return Reply("rejected", -1, "");
   Str type = m.GetText("type"), id = m.GetText("channel"), url = m.GetText("url"), note = m.GetText("embedStatus");
   if (note.size() > 300) note.clear();
+  if (auto* net = m.Find("online")) offline = net->type == Json::Bool && !net->b;
   if (type == "hello") { NoteVersion(m.GetText("v")); seen = now; return Reply("ok", -1, ""); }
+  // La page de ce compte attend une connexion à Google : elle est affichée dans l'aperçu.
+  if (type == "signin") { int k = ValidChannel(id) ? SlotOf(id) : -1; if (k < 0) return Reply("rejected", -1, ""); seen = now; expired[k] = true; return Reply("ok", k, id); }
   if (type != "studio" && type != "count") return Reply("rejected", -1, "");
   Str count = m.GetText("count");
   if (!ValidChannel(id) || (type == "studio" ? !SubscriberPage(url, id) : !IsDigits(count))) return Reply("rejected", -1, "");
   seen = now; NoteVersion(m.GetText("v"));
   // Après une mise à jour faite navigateur fermé, il peut garder l'ancien code de l'extension : la page est vue, le nombre jamais.
   // Un numéro plus récent demande à l'extension de se relancer. Le même numéro sert toute la session : une seule relance.
-  if (type == "count") { mute = 0; stuck = false; } else if (SlotOf(id) >= 0) { if (!mute) mute = now; stuck = now - mute > 20000; if (stuck && restart.empty()) restart = extVersion.substr(0, extVersion.rfind('.') + 1) + std::to_string(now / 60000); }
+  if (type == "count") { mute = 0; stuck = false; } else if (offline) mute = 0; else if (SlotOf(id) >= 0) { if (!mute) mute = now; stuck = now - mute > 20000; if (stuck && restart.empty()) restart = extVersion.substr(0, extVersion.rfind('.') + 1) + std::to_string(now / 60000); }
   if (IsIgnored(id)) return Reply("ignored", -1, id);
   if (!StudioUrl(url)) url.clear();
   int slot = SlotOf(id);
   if (slot < 0) { NotePending(id, type == "count" ? count : "", url); return Reply("pending", -1, id); }
   if (!url.empty()) SetUrl(id, url);
   if (type == "count" && m.Find("lastNote")) { Recent r{CleanName(m.GetText("last")), m.GetText("lastNote"), std::max<i64>(0, m.GetInt("lastAt"))}; if (r.note.size() < 20) for (auto& c : channels) if (c.id == id) recent[c.slot] = r; }
-  for (auto& c : channels) if (c.id == id) { if (!note.empty()) embed[c.slot] = note; if (type == "count") store(c.slot, strtoll(count.c_str(), nullptr, 10), m.GetBool("hidden")); }
+  for (auto& c : channels) if (c.id == id) { if (!note.empty()) embed[c.slot] = note; if (type == "count") expired[c.slot] = false, store(c.slot, strtoll(count.c_str(), nullptr, 10), m.GetBool("hidden")); }
   return Reply("ok", slot, id);
  }
 };
@@ -271,7 +274,7 @@ inline Str OverlayPage(const Str& mode, const Str& version) {
  auto place = [](const Str& more) { return "<svg class='n' viewBox='0 0 700 160' " + more + "></svg>"; };
  Str body = one ? place(mode == "1" ? "data-i='0'" : "data-i='1'") : place("id='a' data-i='0'") + place("id='b' data-i='1'");
  return "<!doctype html><meta charset='utf-8'><title>SublyCount</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}.n{position:absolute}text{font:700 100px 'Segoe UI',sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central}" + css + "</style>" + body + "<script>const V='" + version + "';" + R"JS(
-const NS='http://www.w3.org/2000/svg',H=130,MS=900,EASE='cubic-bezier(.2,.7,.2,1)';let last=0;
+const NS='http://www.w3.org/2000/svg',H=130,MS=900,EASE='cubic-bezier(.2,.7,.2,1)';let gone=0;
 const make=(tag,at,to)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);to.append(e);return e;};
 function sizes(s){const t=make('text',{},s);t.textContent='00000';const d=t.getComputedTextLength()/5||56;t.remove();return c=>c===' '?d*.4:d;}
 const wide=(v,w)=>[...v].reduce((n,c)=>n+w(c),0);
@@ -292,7 +295,8 @@ function draw(s,v,old){
 function put(s,v){const old=s.dataset.v||'';s.next=v;if(s.busy||v===old)return;if(!v||!old){draw(s,v);return;}
  s.busy=true;draw(s,v,old);setTimeout(()=>{s.busy=false;draw(s,v);put(s,s.next);},MS+40);}
 const all=[...document.querySelectorAll('.n')];
-async function tick(){try{const c=new AbortController(),k=setTimeout(()=>c.abort(),2500);let s;try{const r=await fetch('/state',{cache:'no-store',signal:c.signal});if(!r.ok)throw 0;s=await r.json();}finally{clearTimeout(k);}
- if(s.version&&s.version!==V){location.reload();return;}last=Date.now();for(const e of all){const i=+e.dataset.i;put(e,s.live&&s.ready[i]?s.text[i]:'');}}catch(e){if(Date.now()-last>4000)all.forEach(e=>put(e,''));}setTimeout(tick,300);}
-tick();</script>)JS";
+// Le logiciel écrit ici seulement quand un nombre change. Liaison coupée : nouvel essai chaque seconde, nombre effacé après 4 s.
+function show(s){if(s.version&&s.version!==V){location.reload();return;}clearTimeout(gone);gone=0;for(const e of all){const i=+e.dataset.i;put(e,s.live&&s.ready[i]?s.text[i]:'');}}
+function listen(){const l=new EventSource('/events');l.onmessage=e=>show(JSON.parse(e.data));l.onerror=()=>{gone=gone||setTimeout(()=>all.forEach(e=>put(e,'')),4000);if(l.readyState===2)setTimeout(listen,1000);};}
+listen();</script>)JS";
 }

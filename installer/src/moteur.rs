@@ -60,7 +60,7 @@ impl Lieux {
             programmes: local.join("Programs"),
             cle_app: format!("{cv}\\Uninstall\\sublycount"),
             cle_demarrage: format!("{cv}\\Run"),
-            cles_navigateurs: ["Google\\Chrome", "Chromium", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser"].iter().map(|n| format!("Software\\{n}\\NativeMessagingHosts")).collect(),
+            cles_navigateurs: ["Google\\Chrome", "Chromium", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Vivaldi"].iter().map(|n| format!("Software\\{n}\\NativeMessagingHosts")).collect(),
         })
     }
     pub fn dossier_defaut(&self) -> PathBuf {

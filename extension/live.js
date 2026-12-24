@@ -31,5 +31,8 @@
  // Sampling calls rescan as recovery; established roots update by events.
  function rescan(){for(const element of document.querySelectorAll('*'))if(element.shadowRoot)discover(element.shadowRoot);}
  if(typeof globalThis.addEventListener==='function')globalThis.addEventListener('resize',()=>{last=null;if(!pending){pending=true;queueMicrotask(read);}});
- globalThis.sublycountLive={observer,rescan};read();
+ // Dernière réponse de données reçue de YouTube : prouve que la page suit encore le direct. Seule la date est gardée.
+ let data=0;
+ try{new PerformanceObserver(list=>{for(const e of list.getEntries())if(/\/youtubei\/v1\//.test(e.name)&&!/log|feedback|heartbeat/i.test(e.name.split('?')[0])&&(e.responseStatus===undefined||e.responseStatus===200))data=Date.now();}).observe({type:'resource'});}catch{}
+ globalThis.sublycountLive={observer,rescan,data:()=>data};read();
 })();

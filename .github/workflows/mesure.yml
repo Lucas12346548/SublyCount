@@ -1,0 +1,75 @@
+# Mesure la vitesse, la RAM et le CPU sur un vrai Windows. À la main, ou sur la branche vitesse.
+name: Mesure
+on:
+  workflow_dispatch:
+    inputs:
+      avant: { description: Première version publiée, default: 'v1.46.0' }
+      apres: { description: Deuxième version publiée, default: 'v1.47.0' }
+      minutes: { description: Durée du long essai de la deuxième, default: '30' }
+  push:
+    branches: [vitesse]
+    paths: ['.github/workflows/mesure.yml', 'essais/**']
+permissions:
+  contents: read
+jobs:
+  # Deux versions déjà publiées : seulement à la main.
+  comparer:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env: { GH_TOKEN: '${{ github.token }}', PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mesurer les deux versions sur la même machine
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($m in @(@("${{ inputs.avant }}", 3), @("${{ inputs.apres }}", ${{ inputs.minutes }}))) {
+            Write-Host "== $($m[0])"
+            gh release download $m[0] -p 'SublyCount-*.exe' -D "setup-$($m[0])"
+            $p = Start-Process (Get-Item "setup-$($m[0])/*.exe").FullName -ArgumentList '/S' -PassThru -Wait
+            if ($p.ExitCode) { throw "installation : $($p.ExitCode)" }
+            $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+            python essais/mesure.py $d $m[1]
+            if ($LASTEXITCODE) { throw 'mesure ratée' }
+          }
+
+  compiler:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    env: { RUST: 1.100.1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
+          rustup toolchain install "$RUST" --no-self-update --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST"
+      - name: Compiler
+        shell: pwsh
+        run: ./build_installer.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: nouvelle, path: dist/*.exe }
+
+  nouvelle:
+    needs: compiler
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env: { PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: nouvelle, path: setup }
+      - name: Navigateurs trouvés dans le registre
+        run: |
+          g++ -std=c++17 -municode -static -o nav.exe app/tests/navigateurs.cpp -lws2_32
+          ./nav.exe Chrome Edge Firefox
+      - name: Installer
+        run: |
+          $p = Start-Process (Get-Item setup/*.exe).FullName -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode) { throw "installation : $($p.ExitCode)" }
+      - name: Mesurer
+        run: |
+          $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+          python essais/mesure.py $d 3

@@ -4,10 +4,10 @@ const C='UC'+'a'.repeat(22),url=`https://studio.youtube.com/channel/${C}/analyti
 const area=()=>{const d={};return{d,get:async()=>JSON.parse(JSON.stringify(d)),set:async o=>{Object.assign(d,JSON.parse(JSON.stringify(o)));}}};
 const local=area(),session=area(),sent=[],ev=()=>({addListener(){}});let onMessage,value='2200';
 const tab={id:1,windowId:1,url,status:'complete',autoDiscardable:false};
-const chrome={runtime:{id:'x',getURL:p=>'chrome-extension://x/'+p,getManifest:()=>({version:'2.19.0'}),connectNative:()=>({postMessage:m=>sent.push(m),onMessage:{addListener:f=>onMessage=f},onDisconnect:ev()}),onMessage:ev(),onStartup:ev(),onInstalled:ev(),reload(){}},
+const chrome={runtime:{id:'x',getURL:p=>'chrome-extension://x/'+p,getManifest:()=>({version:'2.20.0'}),connectNative:()=>({postMessage:m=>sent.push(m),onMessage:{addListener:f=>onMessage=f},onDisconnect:ev()}),onMessage:ev(),onStartup:ev(),onInstalled:ev(),reload(){}},
  storage:{local,session},alarms:{create(){},onAlarm:ev()},windows:{getAll:async()=>[],create:async()=>({id:2,tabs:[tab]})},
  tabs:{query:async()=>[tab],get:async()=>tab,update:async()=>tab,create:async()=>tab,getZoomSettings:async()=>({mode:'automatic',scope:'per-tab'}),setZoomSettings:async()=>{}},
- scripting:{executeScript:async o=>o.func&&!o.args?[{result:{r:{ok:true,value},hidden:false,ka:'ok'}}]:[{}]}};
+ scripting:{executeScript:async o=>o.args?.length===2&&typeof o.args[0]==='boolean'?[{result:{r:{ok:true,value},hidden:false,data:0,ka:'ok'}}]:[{}]}};
 let poll;vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../background.js'),'utf8'),{chrome,navigator:{userAgent:''},URL,setTimeout,clearTimeout,setInterval:(f,ms)=>{assert.equal(ms,1000);poll=f;},fetch:async()=>{throw 0},AbortController,console});
 const wait=()=>new Promise(r=>setTimeout(r,30)),counts=()=>sent.filter(m=>m.type==='count').length;
 (async()=>{

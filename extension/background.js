@@ -10,7 +10,7 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
-const CODE = '2.19.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
+const CODE = '2.20.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
@@ -36,9 +36,15 @@ const liveUrl = id => `https://studio.youtube.com/channel/${id}/analytics/tab-ov
 const browserName = () => /Edg\//.test(navigator.userAgent) ? 'edge' : (navigator.brave ? 'brave' : 'chrome');
 const store = async o => { try { await chrome.storage.local.set(o); } catch { /* sans gravité */ } };
 const get = async k => { try { return await chrome.storage.local.get(k); } catch { return {}; } };
-const hello = () => post({ type: 'hello', v: VERSION, browser: browserName() });
+const online = () => navigator.onLine !== false;
+const hello = () => post({ type: 'hello', v: VERSION, browser: browserName(), online: online() });
 
+let shownStatus = '', statusAt = 0;
+// Écrit seulement quand quelque chose change, ou toutes les 10 secondes.
 async function publishStatus() {
+  const now = JSON.stringify([port ? appOnline : null, hostError, Object.entries(view).map(([c, v]) => [c, v.state, v.count, v.app, v.slot, v.hidden])]);
+  if (now === shownStatus && Date.now() - statusAt < 10000) return;
+  shownStatus = now; statusAt = Date.now();
   await store({ ui: {
     native: port ? (appOnline ? 'ok' : 'app_offline') : 'host_missing',
     hostError, version: VERSION, updated: Date.now(),
@@ -61,9 +67,23 @@ function connect() {
   hello();
 }
 
+// Logiciel fermé : le relais s'arrête et l'extension dort. Elle se réveille quand une page Studio s'ouvre,
+// et le logiciel en ouvre une dès son lancement. Aucun processus ne reste pour rien.
+let asleep = false, called = false, offlineSince = 0;
+function rest() {
+  asleep = true; appOnline = false; offlineSince = 0; embedRequests = [];
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  if (port) { const p = port; port = null; try { p.disconnect(); } catch {} }
+  chrome.storage.session.set({ asleep: true }).catch(() => {}); publishStatus();
+}
+function wakeUp() {
+  if (!asleep && port) return;
+  called = true; asleep = false; attempt = 0; offlineSince = 0; chrome.storage.session.set({ asleep: false }).catch(() => {}); connect();
+}
+
 // Reconnexion espacée (2 s, 4 s … 60 s) : un hôte absent ne doit jamais provoquer de boucle rapide.
 function schedule() {
-  if (reconnectTimer) return;
+  if (reconnectTimer || asleep) return;
   const delay = Math.min(60000, 2000 * 2 ** Math.min(attempt++, 5));
   reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, delay);
 }
@@ -84,6 +104,8 @@ async function onHostMessage(m) {
   // Chaque lancement du logiciel a ses propres jetons : les délais de la session d'avant ne comptent plus.
   const session=embedRequests.map(e=>e.token).join();
   if(session&&session!==appSession){appSession=session;for(const o of [dockAt,lastOpen,closedAt])for(const k of Object.keys(o))delete o[k];setTimeout(poll,0);}
+  if (m.state === 'closing') { rest(); return; }
+  if (m.state !== 'app_offline') offlineSince = 0; else if (!offlineSince) offlineSince = Date.now(); else if (Date.now() - offlineSince > 10000) { rest(); return; }
   const wasOnline=appOnline;appOnline = m.state !== 'app_offline' && m.state !== 'closing';
   if(!wasOnline&&appOnline){for(const channel of Object.keys(lastOpen))delete lastOpen[channel];if(embedRequests.length)setTimeout(poll,0);} // logiciel ouvert : pages préparées sans attendre
   if (m.channel && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
@@ -132,6 +154,9 @@ async function ensureEmbedded(tab,channel){
 let appSession='';
 const closedAt={};         // chaîne -> fermeture de sa page intégrée
 const dockAt={};           // clé -> dernière création de fenêtre
+const leftStudio={};       // onglet -> passages de suite hors de YouTube Studio
+const marked={};           // onglet -> { token, at } : marqueur posé dans le titre
+const isMarked=(id,token)=>!!marked[id]&&marked[id].token===token&&Date.now()-marked[id].at<15000;
 const cleanUntil={};       // chaîne -> fin de la période où les onglets en double sont fermés
 async function dockedRecords(){
  let stored={};try{stored=(await chrome.storage.session.get('docked')).docked||{};}catch{}
@@ -176,8 +201,13 @@ async function embedOne(channel, request) {
  if(channelOf(tab.url)===null){
   // Page d'attente restée en place : la page Studio est redemandée.
   if(String(tab.url||'').startsWith(chrome.runtime.getURL('ouvre.html'))&&tab.status==='complete'&&Date.now()-(dockAt[key]||0)>4000){dockAt[key]=Date.now();await chrome.tabs.update(tab.id,{url:liveUrl(channel)});}
+  // Adresse hors de YouTube Studio, page chargée : Google demande de se reconnecter.
+  if(tab.status==='complete'&&(!tab.url||/^https:\/\/accounts\.google\./.test(tab.url))){if((leftStudio[tab.id]=(leftStudio[tab.id]||0)+1)>1)post({type:'signin',channel});}
   return; // marquée dès que l'adresse est connue
  }
+ delete leftStudio[tab.id];
+ // Déjà marquée pour ce lancement : contrôle toutes les 15 secondes, ou dès que la page change.
+ if(isMarked(tab.id,request.token))return;
  // Page ouverte par une ancienne version : rechargée avant d'être marquée, sinon deux marqueurs se disputeraient le titre.
  // Page en cours de chargement : marquée tout de suite, le logiciel l'affiche pendant qu'elle se charge.
  if(tab.status!=='loading'&&!(await ensureLive(tab)))return;
@@ -193,6 +223,7 @@ async function embedOne(channel, request) {
   observer.observe(document.head,{childList:true,subtree:true,characterData:true});
   globalThis.sublycountWindowMarker={token,observer};
  }});
+ if(tab.status!=='loading')marked[tab.id]={token:request.token,at:Date.now()};
 }
 
 function isSubscriberPage(url){
@@ -302,26 +333,28 @@ async function checkRecent(){
 }
 
 // ---------- Lecture des onglets Studio ----------
+const scanned={};          // onglet -> dernière recherche de nouveaux blocs dans la page
 async function sample(tab) {
-  const run = () => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
-    scan: globalThis.sublycountLive?.rescan(),
-    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.19.0' ? globalThis.sublycountLocate(false) : null,
-    hidden: document.hidden, ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off'
-  }) });
+  // La page signale elle-même chaque changement. Cette lecture sert de contrôle : elle ne parcourt toute la page que toutes les 15 secondes.
+  const run = scan => chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [scan, VERSION], func: (scan, version) => {
+    if (!globalThis.sublycountLive || typeof globalThis.sublycountLocate !== 'function' || globalThis.sublycountDetectorVersion !== version) return null;
+    if (scan) globalThis.sublycountLive.rescan();
+    return { r: globalThis.sublycountLocate(false), hidden: document.hidden, data: globalThis.sublycountLive.data(), ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off' };
+  } });
   try {
-    await deadline(chrome.scripting.executeScript({target:{tabId:tab.id},files:['live.js']}));
-    let [res] = await deadline(run());
-    if (!res || !res.result || !res.result.r) { // onglet ouvert avant l'installation de l'extension
+    const scan = Date.now() - (scanned[tab.id] || 0) > 15000; if (scan) scanned[tab.id] = Date.now();
+    let [res] = await deadline(run(scan));
+    if (!res || !res.result) { // onglet ouvert avant l'installation ou la mise à jour de l'extension
       await deadline(chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['detector.js', 'keepawake.js', 'live.js'] }));
-      [res] = await deadline(run());
-    }
+      [res] = await deadline(run(true));
+    } else if (!res.result.r.ok && !scan) [res] = await deadline(run(true));
     return res && res.result ? res.result : null;
   } catch { return null; }
 }
 
 const dockingChecks=new Map();
 function scheduleEmbedding(tab,channel){
- if(dockingChecks.has(channel))return;
+ if(dockingChecks.has(channel)||(view[channel]?.state==='ok'&&isMarked(tab.id,embedRequests.find(e=>e.channel===channel)?.token)))return;
  const task=(async()=>{
   let status='Demande de fenêtre dédiée envoyée';
   try{
@@ -352,7 +385,8 @@ async function ensureLive(tab){
  }catch{}
  return true;
 }
-// Page cachée et nombre inchangé : rechargée de temps en temps pour vérifier le vrai total.
+// La page reçoit encore des données de YouTube : elle vit, aucun rechargement. Une vérification de sécurité reste faite toutes les 30 minutes.
+// Page cachée, nombre inchangé et plus aucune donnée : rechargée de temps en temps pour vérifier le vrai total.
 // Si la vérification trouve un écart, la page était bloquée : contrôle chaque minute. Sinon il s'espace jusqu'à 10 minutes.
 async function keepFresh(tab,channel,out){
  const s=steady[tab.id];
@@ -360,11 +394,12 @@ async function keepFresh(tab,channel,out){
  if(!s){steady[tab.id]={n:out.r.value,since:now,wait:120000,check:0};return;}
  if(s.check){s.wait=s.n!==out.r.value?60000:Math.min(600000,s.wait*2);s.check=0;s.n=out.r.value;s.since=now;return;}
  if(s.n!==out.r.value||!out.hidden){s.n=out.r.value;s.since=now;return;}
+ if(out.data&&now-out.data<90000&&now-s.since<1800000)return;
  if(now-s.since<s.wait)return;
  s.check=now;try{await chrome.tabs.reload(tab.id);}catch{}
 }
 const shownIn=new Set();   // onglets dont la page a signalé son compteur
-const settling={},misses={},saved={};
+const settling={},misses={},saved={},retryIn={};
 async function handleTab(tab, owned) {
   const channel = channelOf(tab.url);
   if (!channel || scratch.has(tab.id)) return;
@@ -388,15 +423,16 @@ async function handleTab(tab, owned) {
     const { known = {} } = await get('known');
     try { await chrome.tabs.update(tab.id, { url: (known[channel] && known[channel].url) || liveUrl(channel) }); } catch {}
   };
-  // Page d'erreur, par exemple sans réseau au démarrage du PC : rechargée toutes les 10 secondes jusqu'à ce que ça marche.
+  // Page d'erreur, par exemple sans réseau au démarrage du PC : rechargée après 10, 20, 40 puis 120 secondes.
   const broken = async () => {
     const n=misses[tab.id]=(misses[tab.id]||0)+1;
-    if(n<4||Date.now()-(lastNav[tab.id]||0)<10000||!Object.values(await dockedRecords()).some(r=>r.tabId===tab.id))return;
-    lastNav[tab.id]=Date.now();try{await chrome.tabs.reload(tab.id);}catch{}
+    if(!online())return; // sans réseau, recharger ne sert à rien : reprise dès son retour
+    if(n<4||Date.now()-(lastNav[tab.id]||0)<(retryIn[tab.id]||10000)||!Object.values(await dockedRecords()).some(r=>r.tabId===tab.id))return;
+    lastNav[tab.id]=Date.now();retryIn[tab.id]=Math.min(120000,(retryIn[tab.id]||10000)*2);try{await chrome.tabs.reload(tab.id);}catch{}
   };
   const failure=state=>{const previous=view[channel];if(previous?.state==='ok'&&previous.tabId!==tab.id&&Date.now()-previous.at<15000)return;view[channel]={...previous,state};};
   if (!out || !out.r) { failure('no_page'); await back(); if(!loading)await broken(); return; }
-  misses[tab.id]=0;
+  misses[tab.id]=0;delete retryIn[tab.id];
   if (!out.r.ok) { failure(out.r.reason); await back(); return; }
   if (cooldown[channel] && Date.now() < cooldown[channel]) return;
   // Première lecture d'une page : deux fois le même nombre, sauf s'il est déjà connu. Un compteur qui défile encore n'est jamais envoyé.
@@ -420,7 +456,7 @@ async function handleTab(tab, owned) {
   view[channel] = { ...view[channel], state: 'ok', tabId:tab.id, count: shown, at: Date.now(), hidden: !!out.hidden, ka: out.ka, embedStatus };
   planRecent(channel, shown);
   if (saved[channel] !== shown) { saved[channel] = shown; const { counts = {} } = await get('counts'); await store({ counts: { ...counts, [channel]: shown } }); }
-  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, ka: out.ka,v:VERSION,embedStatus, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, lastNote: recent[channel]?.note || 'recherche' });
+  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, online: online(), ka: out.ka,v:VERSION,embedStatus, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, lastNote: recent[channel]?.note || 'recherche' });
   else await legacySend(channel, shown,url,embedStatus);
 }
 
@@ -449,11 +485,29 @@ async function ensureTabs(tabs) {
   }
 }
 
+// Tout est en place : chaque compte demandé a été lu il y a peu. Le contrôle passe d'une à trois secondes.
+const steadyNow = () => appOnline && embedRequests.length > 0 && embedRequests.every(e => view[e.channel]?.state === 'ok' && Date.now() - view[e.channel].at < 7000);
+let lastBeat = Date.now(), beats = 0;
+function beat() {
+  const now = Date.now(), slept = now - lastBeat > 90000; lastBeat = now;
+  if (slept && !asleep) { hello(); setTimeout(refreshDocks, 3000); } // sortie de veille
+  if (asleep || (++beats % 3 && steadyNow())) return;
+  return poll();
+}
+// Retour d'internet ou sortie de veille : les pages intégrées sont rechargées une fois.
+let refreshedAt = 0;
+async function refreshDocks() {
+  if (!online() || !appOnline || Date.now() - refreshedAt < 10000) return; refreshedAt = Date.now();
+  for (const r of Object.values(await dockedRecords())) try { delete retryIn[r.tabId]; delete steady[r.tabId]; await chrome.tabs.reload(r.tabId); } catch {}
+}
+globalThis.addEventListener?.('offline', () => hello());
+globalThis.addEventListener?.('online', () => { hello(); setTimeout(refreshDocks, 1500); });
+
 async function poll() {
   if (polling) return;
   polling = true; tick++;
   try {
-    if (port && (!appOnline || Date.now() - lastAck > 20000 && tick % 3 === 0)) hello(); // logiciel fermé : guetté chaque seconde
+    if (port && (!appOnline || Date.now() - lastAck > 20000 && tick % 3 === 0)) hello();
     if (!port && !(await get('pairKey')).pairKey) { await publishStatus(); return; }
     let tabs = [];
     try { tabs = await chrome.tabs.query({ url: 'https://studio.youtube.com/*' }); } catch {}
@@ -489,7 +543,7 @@ async function legacySend(channel, count,url,embedStatus) {
 }
 
 // Coalesce bursts but never drop a final change during an in-flight read.
-const liveJobs=new Map();
+const liveJobs=new Map(),confirming={};
 function queueLive(tab,owned=false){
  const current=liveJobs.get(tab.id);
  if(current){current.again=true;current.tab=tab;return;}
@@ -502,7 +556,10 @@ function queueLive(tab,owned=false){
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || sender.id !== chrome.runtime.id) return;
   if(m.type==='counter-changed' && sender.tab && channelOf(sender.tab.url)){
-    shownIn.add(sender.tab.id);queueLive(sender.tab);reply({ok:true});return;
+    shownIn.add(sender.tab.id);queueLive(sender.tab);
+    // Le logiciel demande deux lectures d'accord avant de croire un nouveau nombre : la deuxième suit aussitôt.
+    const id=sender.tab.id;clearTimeout(confirming[id]);confirming[id]=setTimeout(()=>{delete confirming[id];chrome.tabs.get(id).then(t=>queueLive(t)).catch(()=>{});},320);
+    reply({ok:true});return;
   }
   if (m.type === 'forget' && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
     (async () => {
@@ -513,7 +570,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   }
   if (m.type === 'retry') {
     attempt = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    connect(); poll().then(() => reply({ ok: true })); return true;
+    wakeUp(); poll().then(() => reply({ ok: true })); return true;
   }
 });
 
@@ -522,7 +579,8 @@ chrome.tabs.onZoomChange?.addListener(async change=>{
  try{const tab=await chrome.tabs.get(change.tabId);if(channelOf(tab.url))queueLive(tab);}catch{}
 });
 chrome.tabs.onUpdated?.addListener((id,change,tab)=>{
- if(change.status==='loading'){shownIn.delete(id);delete readAt[id];delete settling[id];} // nouvelle page
+ if(asleep&&!scratch.has(id)&&channelOf(change.url||tab.url||''))wakeUp(); // le logiciel vient d'ouvrir sa page
+ if(change.status==='loading'){delete marked[id];shownIn.delete(id);delete readAt[id];delete settling[id];} // nouvelle page
  if(change.status==='complete'&&channelOf(tab.url))queueLive(tab);
  else if(appOnline&&!scratch.has(id)&&channelOf(change.url||(change.status==='loading'?tab.url:'')))poll();
 });
@@ -534,16 +592,22 @@ function noteClosedTab(tabId,records){
  }
 }
 chrome.tabs.onRemoved?.addListener(tabId=>{
- const channel=tabChannels.get(tabId);if(channel)lastOpen[channel]=Date.now();tabChannels.delete(tabId);delete readAt[tabId];delete steady[tabId];delete prepared[tabId];delete settling[tabId];delete misses[tabId];shownIn.delete(tabId);
+ const channel=tabChannels.get(tabId);if(channel)lastOpen[channel]=Date.now();tabChannels.delete(tabId);delete readAt[tabId];delete steady[tabId];delete prepared[tabId];delete settling[tabId];delete misses[tabId];delete retryIn[tabId];delete scanned[tabId];delete leftStudio[tabId];delete marked[tabId];shownIn.delete(tabId);
  noteClosedTab(tabId,docked);
  chrome.storage.session.get('docked').then(value=>noteClosedTab(tabId,value.docked||{})).catch(()=>{});
 });
 // ---------- Démarrage / réveil ----------
 chrome.alarms.create('sublycount-keepalive', { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sublycount-keepalive') { connect(); poll(); } });
-chrome.runtime.onStartup.addListener(connect);
-chrome.runtime.onInstalled.addListener(connect);
+chrome.alarms.onAlarm.addListener(async a => {
+  if (a.name !== 'sublycount-keepalive') return; await ready;
+  if (!asleep) { connect(); beat(); return; }
+  // Page Studio déjà ouverte alors que l'extension dort : le logiciel a pu être lancé sans ouvrir ses pages. Un regard toutes les 2 minutes.
+  const { peek = 0 } = await chrome.storage.session.get('peek'); if (Date.now() - peek < 115000) return; await chrome.storage.session.set({ peek: Date.now() });
+  try { if ((await chrome.tabs.query({ url: 'https://studio.youtube.com/*' })).some(t => isSubscriberPage(t.url))) wakeUp(); } catch {}
+});
+chrome.runtime.onStartup.addListener(wakeUp);
+chrome.runtime.onInstalled.addListener(wakeUp);
 if(CODE!==VERSION)get('codeReload').then(async({codeReload})=>{if(codeReload!==VERSION){await store({codeReload:VERSION});chrome.runtime.reload();}});
-connect();
-setInterval(poll, POLL_MS);
-poll();
+// Le navigateur arrête puis relance ce fichier quand il dort : il se souvient du logiciel fermé.
+const ready = (async () => { try { const past = !!(await chrome.storage.session.get('asleep')).asleep; asleep = past && !called; } catch {} if (!asleep) { connect(); await poll(); } })();
+setInterval(beat, POLL_MS);

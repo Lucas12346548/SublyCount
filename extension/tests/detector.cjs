@@ -6,7 +6,7 @@ const label=element('Abonnés',440,500,120,16);
 for(const n of ['2 199','2 200','4'])assert.equal(run([element(n,400,400,200),label]).value,n.replaceAll(' ',''));
 assert.equal(run([element('2',400,400,40),element('1',440,400,40),element('9',480,400,40),element('9',520,400,40),label]).value,'2199');
 assert.equal(run([element('2 199',400,400,200),element('999',40,100,140),label]).value,'2199');
-assert.equal(run([label]).ok,false);assert.equal(run([element('2.19k',400,400,200),label]).ok,false);
+assert.equal(run([label]).ok,false);assert.equal(run([element('2.20k',400,400,200),label]).ok,false);
 console.log('7 exact counter fixture scenarios passed');
 
 // Zoomed/narrow viewport: exact number remains readable even if wider than viewport.
