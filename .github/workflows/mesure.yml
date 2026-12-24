@@ -1,0 +1,27 @@
+# Mesure la vitesse, la RAM et le CPU sur un vrai Windows. À la main, ou sur la branche vitesse.
+name: Mesure
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: Durée du long essai, default: '30' }
+  push:
+    branches: [vitesse]
+    paths: ['.github/workflows/mesure.yml', 'essais/**']
+permissions:
+  contents: read
+jobs:
+  publiee:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env: { GH_TOKEN: '${{ github.token }}', PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer la version publiée
+        run: |
+          gh release download v1.46.0 -p 'SublyCount-*.exe' -D setup
+          $p = Start-Process (Get-Item setup/*.exe).FullName -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode) { throw "installation : $($p.ExitCode)" }
+      - name: Mesurer
+        run: |
+          $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+          python essais/mesure.py $d 1 ${{ inputs.minutes || '30' }}
