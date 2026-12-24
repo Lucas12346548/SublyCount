@@ -93,7 +93,9 @@ Ouverture des pages au démarrage, pause de l'affichage dans OBS, état de tes d
 
 <a href="https://github.com/Lucas12346548/SublyCount/deployments/VirusTotal"><img src="https://raw.githubusercontent.com/Lucas12346548/SublyCount/virustotal/carte.svg" width="760" alt="Résultat de l'analyse VirusTotal de la dernière version"></a>
 
-Avant la publication d'une nouvelle version, l'installateur, le logiciel et le relais passent chez [VirusTotal](https://www.virustotal.com), qui les teste avec environ 70 antivirus. Si un seul signale quelque chose, la version n'est pas publiée. Le rapport est dans les notes de chaque version et dans "Deployments".
+Avant la publication d'une nouvelle version, l'installateur, le logiciel et le relais passent chez [VirusTotal](https://www.virustotal.com), qui les teste avec environ 70 antivirus. La version n'est pas publiée si un antivirus reconnaît un virus connu, ou si au moins 8 antivirus signalent le même fichier. Le rapport est dans les notes de chaque version et dans "Deployments".
+
+Des antivirus peuvent signaler SublyCount, car il est récent et pas signé. Un nom qui finit par `!ml` ou qui donne un score vient d'une détection automatique, sans virus connu reconnu. Ces détections ne bloquent pas la version, mais elles sont toujours affichées. Si tu as un doute, ne lance pas le fichier : le code est public, tu peux le lire et le compiler.
 
 ## Bon à savoir
 

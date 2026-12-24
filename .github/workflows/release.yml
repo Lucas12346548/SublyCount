@@ -97,7 +97,7 @@ jobs:
           version=$(tr -d '\r\n ' < VERSION)
           if gh release view "v$version" > /dev/null 2>&1; then echo "La version $version est déjà publiée."; else echo "version=$version" >> "$GITHUB_OUTPUT"; fi
 
-  # Avant de publier : zéro détection chez VirusTotal, sinon rien ne sort. Secret VT_API_KEY.
+  # Avant de publier : un virus reconnu par VirusTotal, ou 8 antivirus d'accord, et rien ne sort. Secret VT_API_KEY.
   virustotal:
     needs: nouvelle
     if: needs.nouvelle.outputs.version != ''

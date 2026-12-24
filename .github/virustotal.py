@@ -2,7 +2,9 @@
 """Envoie les programmes d'une version à VirusTotal, attend les résultats, puis écrit le badge, la carte et les notes.
 
 Usage : virustotal.py VERSION DOSSIER_SORTIE fichier.exe [fichier.exe ...]
-Avec VT_BLOQUER=oui, le programme échoue si un seul antivirus signale un fichier : la version n'est pas publiée.
+Avec VT_BLOQUER=oui, le programme échoue, et la version n'est pas publiée, dans deux cas :
+un antivirus reconnaît un virus connu, ou au moins BEAUCOUP d'antivirus signalent le même fichier.
+Les détections automatiques sont affichées, mais ne bloquent pas.
 La clé vient de la variable VT_API_KEY (secret du dépôt GitHub). Elle n'est jamais affichée.
 """
 import datetime
@@ -10,6 +12,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 import urllib.error
@@ -22,6 +25,20 @@ PAUSE = float(os.environ.get("VT_PAUSE", "16"))
 LIMITE = 20 * 60
 MOIS = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
 dernier = 0.0
+BEAUCOUP = 8
+# Noms donnés par une IA ou un score, sans virus connu reconnu. Un nom absent de cette liste bloque la version.
+AUTOMATIQUE = re.compile(
+    r"!ml$"  # Microsoft
+    r"|ml\.score|ml\.attribute"  # Symantec
+    r"|evo-gen"  # Avast, AVG
+    r"|malicious_confidence_\d+%"  # CrowdStrike
+    r"|@ai\.|\(rdml:"  # Rising
+    r"|aidetect|^w32\.malware\.[0-9a-f]{8}$"  # Bkav
+    r"|\.susgen$"  # MaxSecure
+    r"|^static ai\b"  # SentinelOne
+    r"|^(malicious|unsafe|suspicious)( \(.*\))?$",  # aucun nom donné
+    re.I,
+)
 
 
 def appeler(chemin, corps=None, entetes=None):
@@ -74,6 +91,10 @@ def phrase(n, total):
     return f"Aucune détection sur {total} antivirus" if n == 0 else f"{n} détection{'s' if n > 1 else ''} sur {total} antivirus"
 
 
+def automatique(nom):
+    return bool(AUTOMATIQUE.search((nom or "").strip()))
+
+
 def nom_court(f):
     return {"SublyCount.exe": "Logiciel", "sublycount-host.exe": "Relais"}.get(f.name, "Installateur")
 
@@ -108,19 +129,25 @@ def main():
     fichiers = sorted(map(pathlib.Path, noms), key=lambda f: nom_court(f) != "Installateur")
     # Tous les envois d'abord : VirusTotal travaille en parallèle.
     envois = [(f, envoyer(f)) for f in fichiers]
-    resultats, signales = [], []
+    resultats, signales, refus = [], [], []
     for f, identifiant in envois:
         print(f"Analyse de {f.name}")
         a = attendre(identifiant)
         s = a["stats"]
         n = s.get("malicious", 0) + s.get("suspicious", 0)
         total = n + s.get("undetected", 0) + s.get("harmless", 0)
-        if not total:
-            sys.exit("::error::VirusTotal n'a renvoyé aucun résultat.")
+        # En dessous de 40, l'analyse est incomplète : on ne conclut rien.
+        if total < 40:
+            sys.exit(f"::error::VirusTotal n'a que {total} résultats pour {f.name}. Relance ce passage.")
+        if n >= BEAUCOUP:
+            refus.append(f"{n} antivirus signalent {f.name}")
         for moteur, d in sorted(a.get("results", {}).items()):
             if d.get("category") in ("malicious", "suspicious"):
-                print(f"  {moteur} : {d.get('result')}")
-                signales.append(f"| {nom_court(f)} | {moteur} | {d.get('result')} |")
+                auto = automatique(d.get("result"))
+                print(f"  {moteur} : {d.get('result')} ({'automatique' if auto else 'virus reconnu'})")
+                signales.append(f"| {nom_court(f)} | {moteur} | `{d.get('result')}` | {'Automatique' if auto else 'Virus reconnu'} |")
+                if not auto:
+                    refus.append(f"{moteur} reconnaît {d.get('result')} dans {f.name}")
         sha = hashlib.sha256(f.read_bytes()).hexdigest()
         resultats.append({
             "fichier": f.name, "n": n, "total": total,
@@ -141,6 +168,10 @@ def main():
     (sortie / "README.md").write_text(f"# Analyse VirusTotal de SublyCount {version}\n\n[![VirusTotal](carte.svg)]({r['url']})\n", encoding="utf-8")
     lignes = [f"| {x['nom_court']} | {phrase(x['n'], x['total'])} | [Voir le rapport]({x['url']}) |" for x in resultats]
     notes = ["<!-- virustotal -->", f"### 🛡️ Analyse VirusTotal du {date}", "| Fichier | Résultat | Détails |", "| --- | --- | --- |", *lignes]
+    if signales:
+        notes += ["", "| Fichier | Antivirus | Nom donné | Type |", "| --- | --- | --- | --- |", *signales]
+        if not refus:
+            notes += ["", "Automatique : le nom vient d'une IA ou d'un score, sans virus connu reconnu."]
     (sortie / "notes.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as g:
@@ -148,10 +179,8 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as g:
             g.write("\n".join(notes[1:]) + "\n")
-            if signales:
-                g.write("\n### Antivirus qui signalent un fichier\n| Fichier | Antivirus | Nom donné |\n| --- | --- | --- |\n" + "\n".join(signales) + "\n")
-    if p["n"] and os.environ.get("VT_BLOQUER") == "oui":
-        sys.exit(f"::error::{phrase(p['n'], p['total'])} : la version {version} n'est pas publiée. Le détail est dans le résumé de cette page.")
+    if refus and os.environ.get("VT_BLOQUER") == "oui":
+        sys.exit(f"::error::La version {version} n'est pas publiée. {'. '.join(refus)}.")
 
 
 if __name__ == "__main__":
