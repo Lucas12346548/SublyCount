@@ -27,6 +27,7 @@ Windows 10 ou 11, 64 bits. Navigateur Brave, Chrome ou Edge.
 5. Un lien par chaîne pour OBS et Streamlabs, sur fond transparent.
 6. Une image de compteur à mettre derrière le nombre dans ton stream.
 7. Une icône près de l'horloge pour ouvrir le logiciel, mettre OBS en pause ou quitter.
+8. Le dernier abonné public. YouTube ne donne pas le nom des abonnés privés.
 
 ## Installation en images
 
@@ -80,7 +81,7 @@ Ouverture des pages au démarrage, pause de l'affichage dans OBS, état de tes d
 
 1. YouTube Studio doit rester ouvert. SublyCount garde la page dans sa fenêtre.
 2. Si YouTube change cette page, le compteur peut s'arrêter jusqu'à la version suivante.
-3. L'extension se charge avec le Mode développeur du navigateur. Elle lit seulement le nombre affiché dans YouTube Studio.
+3. L'extension se charge avec le Mode développeur du navigateur. Elle lit seulement le nombre d'abonnés et la carte "Abonnés récents" de YouTube Studio.
 
 ### Ligne de commande
 

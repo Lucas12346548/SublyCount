@@ -1,5 +1,15 @@
 # Changements
 
+## Version 1.43.2
+1. Mise à jour automatique activée avec les nouveautés 1.43. Installe la à la main une fois.
+
+## Version 1.43.1
+1. Correction : après une mise à jour faite navigateur fermé, le compteur pouvait rester en attente. Le logiciel relance l'extension tout seul.
+
+## Version 1.43.0
+1. Le dernier abonné public s'affiche à la place de la dernière actualisation. L'heure de lecture passe sous le nombre.
+2. Extension 2.16 : elle lit aussi la carte "Abonnés récents" de YouTube Studio.
+
 ## Version 1.42.1
 1. Mise à jour automatique activée : cette version est signée. Installe la à la main une fois, les suivantes seront proposées dans le logiciel.
 

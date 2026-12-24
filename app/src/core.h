@@ -199,18 +199,22 @@ struct DayCount {
 };
 
 // ---------------------------------------------------------------- liaison avec l'extension
+// Un nom de chaîne est écrit par un inconnu : une ligne, sans caractère de commande, 200 octets au plus.
+inline Str CleanName(const Str& s) { if (s.size() > 200) return ""; Str r; for (unsigned char c : s) r += c < 32 || c == 127 ? ' ' : (char)c; return r; }
 struct Link {
  struct Channel { Str id, url; int slot; };
  struct Pending { Str id, url, count; bool prompted; };
+ struct Recent { Str name, note; i64 at = 0; } recent[2]; // dernier abonné public, lu par l'extension
  Str extVersion, appVersion;
  std::vector<Channel> channels; std::vector<Str> ignored; std::set<Str> sessionIgnored; std::vector<Pending> pending;
+ i64 mute = 0; bool stuck = false; Str restart; // pages vues sans aucun nombre depuis mute
  Str token[2], embed[2], client; i64 seen = 0; bool closing = false, dirty = false;
 
  Str ChannelOf(int slot) const { for (auto& c : channels) if (c.slot == slot) return c.id; return ""; }
  int SlotOf(const Str& id) const { for (auto& c : channels) if (c.id == id) return c.slot; return -1; }
  bool IsIgnored(const Str& id) const { return sessionIgnored.count(id) || std::find(ignored.begin(), ignored.end(), id) != ignored.end(); }
  void Drop(const Str& id) { pending.erase(std::remove_if(pending.begin(), pending.end(), [&](const Pending& p) { return p.id == id; }), pending.end()); }
- void Forget(int slot) { channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const Channel& c) { return c.slot == slot; }), channels.end()); dirty = true; }
+ void Forget(int slot) { channels.erase(std::remove_if(channels.begin(), channels.end(), [&](const Channel& c) { return c.slot == slot; }), channels.end()); recent[slot] = Recent(); dirty = true; }
  void Assign(const Str& id, int slot, const Str& url) { Forget(slot); channels.push_back({id, url, slot}); ignored.erase(std::remove(ignored.begin(), ignored.end(), id), ignored.end()); sessionIgnored.erase(id); Drop(id); }
  void Ignore(const Str& id, bool forever) { Drop(id); if (!forever) sessionIgnored.insert(id); else if (!IsIgnored(id)) { ignored.push_back(id); dirty = true; } }
  void NotePending(const Str& id, const Str& count, const Str& url) { for (auto& p : pending) if (p.id == id) { p.count = count; if (!url.empty()) p.url = url; return; } if (pending.size() < 20) pending.push_back({id, url, count, false}); }
@@ -227,7 +231,7 @@ struct Link {
   if (auto* g = j.Find("Ignored")) for (auto& x : g->a) if (ValidChannel(x.s)) ignored.push_back(x.s);
  }
  Str Reply(const char* state, int slot, const Str& channel) const {
-  Json r; r["type"] = Json::Text("ack"); r["state"] = Json::Text(closing ? "closing" : state); r["slot"] = Json::Num(slot); r["app"] = Json::Text(appVersion); r["extLatest"] = Json::Text(extVersion);
+  Json r; r["type"] = Json::Text("ack"); r["state"] = Json::Text(closing ? "closing" : state); r["slot"] = Json::Num(slot); r["app"] = Json::Text(appVersion); r["extLatest"] = Json::Text(stuck ? restart : extVersion);
   Json& e = r["embeds"]; e.type = Json::Array;
   if (!closing) for (auto& c : channels) if (!token[c.slot].empty()) { Json x; x["channel"] = Json::Text(c.id); x["token"] = Json::Text(token[c.slot]); x["slot"] = Json::Num(c.slot); e.a.push_back(x); }
   if (!channel.empty()) r["channel"] = Json::Text(channel);
@@ -243,11 +247,15 @@ struct Link {
   Str count = m.GetText("count");
   if (!ValidChannel(id) || (type == "studio" ? !SubscriberPage(url, id) : !IsDigits(count))) return Reply("rejected", -1, "");
   seen = now; NoteVersion(m.GetText("v"));
+  // Après une mise à jour faite navigateur fermé, il peut garder l'ancien code de l'extension : la page est vue, le nombre jamais.
+  // Un numéro plus récent demande à l'extension de se relancer. Le même numéro sert toute la session : une seule relance.
+  if (type == "count") { mute = 0; stuck = false; } else if (SlotOf(id) >= 0) { if (!mute) mute = now; stuck = now - mute > 20000; if (stuck && restart.empty()) restart = extVersion.substr(0, extVersion.rfind('.') + 1) + std::to_string(now / 60000); }
   if (IsIgnored(id)) return Reply("ignored", -1, id);
   if (!StudioUrl(url)) url.clear();
   int slot = SlotOf(id);
   if (slot < 0) { NotePending(id, type == "count" ? count : "", url); return Reply("pending", -1, id); }
   if (!url.empty()) SetUrl(id, url);
+  if (type == "count" && m.Find("lastNote")) { Recent r{CleanName(m.GetText("last")), m.GetText("lastNote"), std::max<i64>(0, m.GetInt("lastAt"))}; if (r.note.size() < 20) for (auto& c : channels) if (c.id == id) recent[c.slot] = r; }
   for (auto& c : channels) if (c.id == id) { if (!note.empty()) embed[c.slot] = note; if (type == "count") store(c.slot, strtoll(count.c_str(), nullptr, 10), m.GetBool("hidden")); }
   return Reply("ok", slot, id);
  }

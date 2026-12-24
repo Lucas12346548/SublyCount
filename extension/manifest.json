@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "SublyCount — Studio déjà connecté",
-  "version": "2.15.0",
+  "version": "2.16.1",
   "minimum_chrome_version": "116",
-  "description": "Transmet uniquement le compteur d'abonnés exact de YouTube Studio à SublyCount, sur ce PC. Aucun mot de passe, cookie ou jeton.",
+  "description": "Transmet le compteur d'abonnés et le nom du dernier abonné public de YouTube Studio à SublyCount, sur ce PC. Aucun mot de passe, cookie ou jeton.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw0mLc1pC4jHDqj72Kih5H8wf9ce/YRvSLT8Nj8NsMAKmrLMa2zwIId1FzxkHIIcruK0OFgeBRFl04PQD2xOwIxPRt8KaiVlp4KWNsrHsItb9ASEweghGgRPvT6TytqgxwDJUhSr1PQniurXpQ96nEC3gHSvGyiK2mz1HcRIPtvj/RPBgV/dhbgraoldnczrpLEY4m+1PZrTKEnS/JMLaHqyV7setf5B1HrLG7zq61nA1tGDqRhwImAsg/IM7p9qJk+SSk6Q2BDxQNNM3Y6dmMbnm6xbe/4sd3yL8oSN5FDaYBpSxsjX0R6OGCqOq6bny27DllJt9RYtif1ZfErfeJQIDAQAB",
   "permissions": [
     "storage",
@@ -34,6 +34,7 @@
         "alwayslive.js"
       ],
       "run_at": "document_start",
+      "all_frames": true,
       "world": "MAIN"
     },
     {

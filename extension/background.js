@@ -10,6 +10,7 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
+const CODE = '2.16.1';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
@@ -231,11 +232,65 @@ async function isolateZoom(tabId){
   if(settings.mode!=='automatic'||settings.scope!=='per-tab')await chrome.tabs.setZoomSettings(tabId,{mode:'automatic',scope:'per-tab'});
  }catch{} // A closing tab must not block another counter.
 }
+// ---------- Dernier abonné public ----------
+// Lu au démarrage, après chaque hausse du compteur, puis toutes les 30 minutes. Une seule lecture à la fois.
+const recent={};           // chaîne -> { name, at, note, names }
+const recentPlan={};       // chaîne -> dates des prochaines lectures
+const recentSeen={};       // chaîne -> dernier nombre vu
+const scratch=new Set();   // onglets de lecture, fermés aussitôt
+let recentBusy=false,recentReady=null;
+const loadRecent=()=>recentReady||=(async()=>{const {recent:saved={}}=await get('recent');for(const [k,v] of Object.entries(saved))if(!recent[k])recent[k]=v;
+ try{const {scratch:left=[]}=await chrome.storage.session.get('scratch');for(const id of left)chrome.tabs.remove(id).catch(()=>{});}catch{}})();
+function planRecent(channel,count){
+ const n=Number(count),before=recentSeen[channel],now=Date.now();recentSeen[channel]=n;
+ if(before===undefined)recentPlan[channel]=[now+8000];
+ else if(n>before)recentPlan[channel]=[5000,40000,150000,600000].map(d=>now+d);
+}
+// Un nom absent de la lecture précédente est le dernier arrivé. Sinon le dernier connu reste.
+function pickRecent(old,names,now){
+ if(!names.length)return {...old,name:old?.name||'',at:old?.at||0,names:old?.names||[],note:old?.name?'ok':'vide'};
+ const fresh=old&&old.names&&old.names.length?names.find(n=>!old.names.includes(n)):null;
+ const keep=old&&old.name&&names.includes(old.name);
+ return {name:fresh||(keep?old.name:names[0]),at:fresh?now:keep?old.at||0:0,names:names.slice(0,30),note:'ok'};
+}
+async function readInTab(channel){
+ let id=null;const url='https://studio.youtube.com/channel/'+channel;
+ try{
+  const wins=await chrome.windows.getAll({windowTypes:['normal']});
+  if(wins.length)id=(await chrome.tabs.create({windowId:wins[wins.length-1].id,url,active:false})).id;
+  else{const w=await chrome.windows.create({url,state:'minimized'});id=(w.tabs&&w.tabs[0]||(await chrome.tabs.query({windowId:w.id}))[0]).id;}
+  scratch.add(id);await chrome.storage.session.set({scratch:[...scratch]});
+  for(let k=0;k<40;k++){const t=await chrome.tabs.get(id);if(t.status==='complete')break;await new Promise(f=>setTimeout(f,500));}
+  return await runRecent(id,null);
+ }finally{if(id!==null){try{await chrome.tabs.remove(id);}catch{}scratch.delete(id);chrome.storage.session.set({scratch:[...scratch]}).catch(()=>{});}}
+}
+async function runRecent(tabId,channel){
+ await chrome.scripting.executeScript({target:{tabId},files:['recent.js']});
+ const [out]=await deadline(chrome.scripting.executeScript({target:{tabId},args:[channel],func:c=>globalThis.sublycountReadRecent(c)}),35000);
+ return out&&out.result||{error:'introuvable'};
+}
+async function checkRecent(){
+ if(recentBusy||!appOnline)return;const now=Date.now();
+ const channel=Object.keys(recentPlan).find(c=>embedRequests.some(e=>e.channel===c)&&recentPlan[c].some(t=>t<=now));if(!channel)return;
+ recentBusy=true;recentPlan[channel]=recentPlan[channel].filter(t=>t>now);
+ try{
+  await loadRecent();const records=await dockedRecords(),request=embedRequests.find(e=>e.channel===channel),record=records[channel+':'+request.slot];
+  let out={error:'cadre'};
+  const {recentTab}=await get('recentTab');
+  if(record&&recentTab!==VERSION)out=await runRecent(record.tabId,channel);
+  // Si YouTube refuse le cadre, un onglet en arrière-plan prend le relais quelques secondes.
+  if(out.error==='cadre'){if(record)await store({recentTab:VERSION});out=await readInTab(channel);}
+  if(out.names){const old=recent[channel],next=pickRecent(old,out.names,Date.now());recent[channel]=next;if(next.name!==old?.name&&next.at)recentPlan[channel]=[];await store({recent});}
+  else if(out.error!=='occupe')recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};
+ }catch(e){hostError='Abonnés récents : '+String(e.message||e);recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};}
+ finally{recentBusy=false;if(!recentPlan[channel].length)recentPlan[channel]=[Date.now()+1800000];}
+}
+
 // ---------- Lecture des onglets Studio ----------
 async function sample(tab) {
   const run = () => chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({
     scan: globalThis.sublycountLive?.rescan(),
-    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.15.0' ? globalThis.sublycountLocate(false) : null,
+    r: typeof globalThis.sublycountLocate === 'function' && globalThis.sublycountDetectorVersion==='2.16.1' ? globalThis.sublycountLocate(false) : null,
     hidden: document.hidden, ka: (globalThis.sublycountKeepAwake && globalThis.sublycountKeepAwake.state) || 'off'
   }) });
   try {
@@ -295,7 +350,7 @@ async function keepFresh(tab,channel,out){
 }
 async function handleTab(tab, owned) {
   const channel = channelOf(tab.url);
-  if (!channel) return;
+  if (!channel || scratch.has(tab.id)) return;
   tabChannels.set(tab.id,channel);
   if (tab.discarded) { try { await chrome.tabs.reload(tab.id); } catch {} return; }
   try { if (tab.autoDiscardable !== false) await chrome.tabs.update(tab.id, { autoDiscardable: false }); } catch {}
@@ -328,7 +383,8 @@ async function handleTab(tab, owned) {
   const { known = {} } = await get('known');
   if (!known[channel] || known[channel].url !== url) { known[channel] = { url, seen: Date.now() }; await store({ known }); }
   view[channel] = { ...view[channel], state: 'ok', tabId:tab.id, count: shown, at: Date.now(), hidden: !!out.hidden, ka: out.ka, embedStatus };
-  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, ka: out.ka,v:VERSION,embedStatus });
+  planRecent(channel, shown);
+  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, ka: out.ka,v:VERSION,embedStatus, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, lastNote: recent[channel]?.note || 'recherche' });
   else await legacySend(channel, shown,url,embedStatus);
 }
 
@@ -367,6 +423,8 @@ async function poll() {
     try { tabs = await chrome.tabs.query({ url: 'https://studio.youtube.com/*' }); } catch {}
     let owned = {};
     try { owned = (await chrome.storage.session.get('owned')).owned || {}; } catch {}
+    tabs = tabs.filter(t => !scratch.has(t.id));
+    loadRecent().then(checkRecent); // jamais attendu non plus
     ensureDocks(tabs); // jamais attendu : la lecture du nombre passe d'abord
     await ensureTabs(tabs);
     let records={};try{records=(await chrome.storage.session.get('docked')).docked||{};}catch{}
@@ -447,6 +505,7 @@ chrome.alarms.create('sublycount-keepalive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === 'sublycount-keepalive') { connect(); poll(); } });
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
+if(CODE!==VERSION)get('codeReload').then(async({codeReload})=>{if(codeReload!==VERSION){await store({codeReload:VERSION});chrome.runtime.reload();}});
 connect();
 setInterval(poll, POLL_MS);
 poll();

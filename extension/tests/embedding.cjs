@@ -6,7 +6,7 @@ const local={known:{[channel]:{url:page(channel)},[other]:{url:page(other)}}},se
 const types={1:'normal',2:'app'};let next=500;
 let tabs=[{id:10,windowId:1,url:page(channel),status:'complete'},{id:11,windowId:1,url:'https://example.com/',status:'complete'},{id:20,windowId:2,url:page(other),status:'complete'}];
 const event={addListener(){}},storage=d=>({get:async k=>JSON.parse(JSON.stringify(typeof k==='string'?{[k]:d[k]}:Object.fromEntries(k.map(x=>[x,d[x]])))),set:async v=>Object.assign(d,JSON.parse(JSON.stringify(v)))});
-const chrome={runtime:{id:'x',getManifest:()=>({version:'2.15.0'}),connectNative:()=>({postMessage:m=>messages.push(m),onMessage:event,onDisconnect:event}),onMessage:event,onStartup:event,onInstalled:event},
+const chrome={runtime:{id:'x',getManifest:()=>({version:'2.16.1'}),connectNative:()=>({postMessage:m=>messages.push(m),onMessage:event,onDisconnect:event}),onMessage:event,onStartup:event,onInstalled:event},
  storage:{local:storage(local),session:storage(session)},alarms:{create(){},onAlarm:event},
  windows:{get:async id=>({id,type:types[id]||'popup'}),getAll:async()=>[{id:1}],create:async o=>{const id=next++,tab={id:next++,windowId:id,url:o.url,status:'complete'};types[id]=o.type;created.push(o);tabs.push(tab);return {id,tabs:[tab]};}},
  tabs:{query:async q=>tabs.filter(t=>q.windowId?t.windowId===q.windowId:t.url.startsWith('https://studio.youtube.com/')),get:async id=>{const t=tabs.find(t=>t.id===id);if(!t)throw Error('absent');return t;},create:async()=>{throw Error('onglet interdit');},update:async()=>{},remove:async id=>{removed.push(id);tabs=tabs.filter(t=>t.id!==id);},getZoomSettings:async()=>({mode:'automatic',scope:'per-tab'}),setZoomSettings:async()=>{}},
