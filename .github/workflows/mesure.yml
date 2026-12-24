@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # Version déjà publiée, pour comparer : seulement à la main.
+  # Version déjà publiée : seulement à la main.
   publiee:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
@@ -27,9 +27,10 @@ jobs:
       - name: Mesurer
         run: |
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
-          python essais/mesure.py $d 1 ${{ inputs.minutes || '30' }}
+          python essais/mesure.py $d ${{ inputs.minutes || '30' }}
 
   compiler:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     env: { RUST: 1.100.1 }
     steps:
@@ -67,4 +68,4 @@ jobs:
       - name: Mesurer
         run: |
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
-          python essais/mesure.py $d 3 ${{ inputs.minutes || '30' }}
+          python essais/mesure.py $d ${{ inputs.minutes || '3' }}

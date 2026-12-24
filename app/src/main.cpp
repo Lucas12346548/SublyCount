@@ -312,9 +312,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int show) {
  A.h = CreateWindowExW(0, L"SublyCountMain", L"SublyCount " TEXT(APP_VERSION), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, a.left + (a.right - a.left - w) / 2, a.top + std::max<int>(0, (a.bottom - a.top - h) / 2), w, h, nullptr, nullptr, inst, nullptr); if (!A.h) return 1; DarkTitle(A.h);
  HRSRC res = FindResourceW(inst, MAKEINTRESOURCEW(2), (LPCWSTR)RT_RCDATA); A.ui.logo = (const BYTE*)LockResource(LoadResource(inst, res)); A.ui.logoSize = 44; A.ui.h = A.h; A.ui.click = Click; A.ui.number.Show(A.day[A.slot].last);
  for (int i = 0; i < 2; i++) { A.src[i].host = CreateWindowExW(0, L"SublyCountHost", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 3000, 0, 804, 398, A.h, nullptr, inst, nullptr); SetWindowLongPtrW(A.src[i].host, GWLP_USERDATA, i); }
- A.server.lock = &A.lock; A.server.link = &A.link; Refresh(); ShowWindow(A.h, show); UpdateWindow(A.h); // la fenêtre d'abord, avec le dernier nombre connu
+ // Le port d'abord, en quelques millisecondes : une demande arrivée avant lui attendrait une demi-seconde sous Windows.
+ A.server.lock = &A.lock; A.server.link = &A.link; A.server.key = LocalKey(); A.server.store = [](int i, i64 n, bool hidden) { i64 t = Now(); if (!A.filter[i].Accept(n, hidden, t)) return; bool news = A.ext[i].n != n; A.ext[i].n = n; A.ext[i].at = t; if (news) PostMessageW(A.h, WM_LIVE, 0, 0); }; A.serverOk = A.server.Start(); Publish();
+ Refresh(); ShowWindow(A.h, show); UpdateWindow(A.h); // la fenêtre tout de suite, avec le dernier nombre connu
  char shown[48]; i64 ms = Now() - A.started; snprintf(shown, sizeof shown, "Fenêtre affichée en %d ms", (int)ms); Log(0, shown);
- A.server.key = LocalKey(); A.server.store = [](int i, i64 n, bool hidden) { i64 t = Now(); if (!A.filter[i].Accept(n, hidden, t)) return; bool news = A.ext[i].n != n; A.ext[i].n = n; A.ext[i].at = t; if (news) PostMessageW(A.h, WM_LIVE, 0, 0); }; A.serverOk = A.server.Start(); Publish();
  if (HANDLE t = CreateThread(nullptr, 0, Prepare, nullptr, 0, nullptr)) CloseHandle(t); else Prepare(nullptr);
  A.taskbar = RegisterWindowMessageW(L"TaskbarCreated"); Tray(NIM_ADD); SetTimer(A.h, TickTimer, 1000, nullptr); SetTimer(A.h, TrimTimer, 4000, nullptr); if (UpdatesOn()) SetTimer(A.h, UpdateTimer, 10000, nullptr);
  if (!A.serverOk) MessageBoxW(A.h, L"Le port local 18765 est déjà utilisé. Ferme l'autre logiciel, puis relance SublyCount.", L"SublyCount", MB_ICONWARNING);

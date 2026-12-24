@@ -1,13 +1,13 @@
 """Mesure SublyCount sur un vrai Windows : fenêtre, RAM, CPU, délai vers OBS, puis longue durée.
 Le vrai logiciel et le vrai relais tournent. L'extension et YouTube Studio sont joués par ce script, OBS par Edge sans fenêtre.
-Usage : mesure.py DOSSIER_DU_LOGICIEL cadence_en_secondes minutes_longue_duree"""
+Usage : mesure.py DOSSIER_DU_LOGICIEL minutes_longue_duree"""
 import ctypes, ctypes.wintypes as w, json, os, pathlib, shutil, socket, statistics, struct, subprocess, sys, tempfile, threading, time
 K, U, PS = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32"), ctypes.WinDLL("psapi")
 K.OpenProcess.restype = w.HANDLE; K.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]; K.CloseHandle.argtypes = [w.HANDLE]
 class Mem(ctypes.Structure):
     _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in ("peak", "ws", "qpp", "qp", "qnp", "qn", "page", "ppage", "private", "privatews", "commit2")]
 PS.GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD]; K.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.c_void_p] * 4; U.GetGuiResources.argtypes = [w.HANDLE, w.DWORD]; K.GetProcessHandleCount.argtypes = [w.HANDLE, ctypes.c_void_p]
-APP, CADENCE, MINUTES = pathlib.Path(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
+APP, MINUTES = pathlib.Path(sys.argv[1]), float(sys.argv[2])
 EXE, RELAIS = APP / "SublyCount.exe", APP / "sublycount-host.exe"
 T = pathlib.Path(tempfile.mkdtemp()); os.environ["SUBLY_ESSAI"] = str(T); L = pathlib.Path(os.environ["LOCALAPPDATA"]); DATA = L / "sublycount"
 CH = ["UC" + "a" * 22, "UC" + "b" * 22]; nombre = [3157, 127]
@@ -21,6 +21,7 @@ def prepare():
     (DATA / "extension.json").write_text(json.dumps({"Channels": [{"Channel": c, "Slot": i, "Url": url(c)} for i, c in enumerate(CH)], "Ignored": []}))
     jour = time.strftime("%Y-%m-%d"); (DATA / "bilan-jour.json").write_text(json.dumps([{"Channel": c, "Day": jour, "Last": nombre[i], "Start": nombre[i], "Gained": 0, "From": "/Date(1798031415667)/"} for i, c in enumerate(CH)]))
 VERSION = json.loads((APP / "Extension-Chrome-Brave/manifest.json").read_text(encoding="utf-8"))["version"]
+CADENCE = 3 if int(VERSION.split(".")[1]) >= 20 else 1  # l'extension lit la page toutes les secondes avant la 2.20
 class Extension(threading.Thread):
     """Même dialogue que background.js, à la même cadence. Un nombre qui change part tout de suite, puis est confirmé."""
     def __init__(s): super().__init__(daemon=True); s.stop = False; s.p = None; s.confirme = 0; s.vu = threading.Event(); s.lances = set()
