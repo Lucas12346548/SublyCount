@@ -37,7 +37,8 @@ def appeler(chemin, corps=None, entetes=None):
             print(f"VirusTotal répond {e.code}")
             if e.code in (401, 403):
                 sys.exit("::error::VirusTotal refuse la clé. Vérifie le secret VT_API_KEY.")
-            if e.code != 429 and e.code < 500:
+            # 409 : le même fichier est déjà en cours d'analyse. On attend son tour.
+            if e.code not in (409, 429) and e.code < 500:
                 raise
         except urllib.error.URLError as e:
             print(f"VirusTotal injoignable : {e.reason}")
