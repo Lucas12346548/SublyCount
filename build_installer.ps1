@@ -12,7 +12,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 $racine = $PSScriptRoot
 $windows = $env:OS -eq 'Windows_NT'
-$cible = 'x86_64-pc-windows-gnu'
+# Sous Windows : outils de Microsoft, comme les versions publiées. Ailleurs : MinGW, pour les essais.
+$cible = if ($windows) { 'x86_64-pc-windows-msvc' } else { 'x86_64-pc-windows-gnu' }
 $sortie = Join-Path $racine 'dist'
 
 function Etape($texte) { Write-Host "`n== $texte" -ForegroundColor Cyan }
@@ -29,12 +30,23 @@ function Hexa([byte[]]$octets) { -join ($octets | ForEach-Object { $_.ToString('
 function EcrireTexte($chemin, $texte) { [IO.File]::WriteAllText($chemin, $texte, (New-Object Text.UTF8Encoding $false)) }
 
 Etape 'Vérification des outils'
-$aideMingw = if ($windows) { 'Installe MSYS2 (winget install MSYS2.MSYS2), puis dans son terminal : pacman -S mingw-w64-x86_64-gcc. Ajoute C:\msys64\mingw64\bin au PATH.' } else { 'Installe g++-mingw-w64-x86-64.' }
-$gpp = Outil @('x86_64-w64-mingw32-g++', 'g++') $aideMingw
-$gcc = Outil @('x86_64-w64-mingw32-gcc', 'gcc') $aideMingw
-$windres = Outil @('x86_64-w64-mingw32-windres', 'windres') $aideMingw
+if ($windows) {
+    $aideVs = 'Installe Visual Studio Build Tools avec « Développement Desktop en C++ ».'
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { throw "Visual Studio est introuvable. $aideVs" }
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+    if (-not $vs) { throw "Le compilateur C++ est introuvable. $aideVs" }
+    # Reprend les chemins du compilateur, comme l'invite de commandes de Visual Studio.
+    foreach ($l in & cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set") { if ($l -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2]) } }
+    $cl = Outil @('cl.exe') $aideVs
+    $rc = Outil @('rc.exe') $aideVs
+} else {
+    $aideMingw = 'Installe g++-mingw-w64-x86-64.'
+    $gpp = Outil @('x86_64-w64-mingw32-g++') $aideMingw
+    $gcc = Outil @('x86_64-w64-mingw32-gcc') $aideMingw
+    $windres = Outil @('x86_64-w64-mingw32-windres') $aideMingw
+}
 $cargo = Outil @('cargo') 'Installe Rust : https://rustup.rs'
-if (-not ((& $gpp -dumpmachine) -match 'x86_64.*mingw')) { throw "g++ ne vise pas Windows 64 bits. $aideMingw" }
 
 $version = [IO.File]::ReadAllText((Join-Path $racine 'VERSION')).Trim()
 if ($version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,3}$') { throw "VERSION doit ressembler à 1.41.0, pas à « $version »." }
@@ -80,11 +92,22 @@ New-Item -ItemType Directory -Force $build, $sortie | Out-Null
 EcrireTexte (Join-Path $build 'version.h') "#define APP_VERSION `"$version`"`n#define APP_NUMBERS $($version.Replace('.', ',')),0`n#define UPDATE_REPO `"$repo`"`n#define UPDATE_KEY `"$publique`"`n"
 Push-Location $src
 try {
-    Lancer $windres @('-DMAIN', '-I.', "-I$build", 'app.rc', "$build/main.res.o")
-    Lancer $windres @('-I.', "-I$build", 'app.rc', "$build/host.res.o")
-    $plus = @((Env 'APP_FLAGS') -split ' ' | Where-Object { $_ })
-    Lancer $gpp (@('-std=c++17', '-Os', '-fno-exceptions', '-fno-rtti', '-ffunction-sections', '-fdata-sections', '-Wall', '-Wextra', '-Wno-misleading-indentation', '-Wno-missing-field-initializers', '-Wno-cast-function-type', '-municode', '-mwindows', '-static', '-s', "-I$build") + $plus + @('-Wl,--gc-sections,--stack,262144,--dynamicbase,--nxcompat,--high-entropy-va', '-o', "$build/SublyCount.exe", 'main.cpp', "$build/main.res.o", '-lws2_32', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lcomdlg32'))
-    Lancer $gcc @('-Os', '-Wall', '-static', '-s', '-Wl,--gc-sections,--stack,131072,--dynamicbase,--nxcompat', '-o', "$build/sublycount-host.exe", 'host.c', "$build/host.res.o", '-lws2_32')
+    if ($windows) {
+        Lancer $rc @('/nologo', '/c65001', '/dMAIN', "/I$build", "/fo$build\main.res", 'app.rc')
+        Lancer $rc @('/nologo', '/c65001', "/I$build", "/fo$build\host.res", 'app.rc')
+        # /MT : rien à installer à côté. /Brepro : le même code donne le même fichier.
+        $c = @('/nologo', '/utf-8', '/O1', '/Gy', '/Gw', '/GL', '/MT', '/W3', '/DNDEBUG', '/DNOMINMAX', '/D_CRT_SECURE_NO_WARNINGS', "/I$build", "/Fo$build\")
+        $l = @('/link', '/LTCG', '/OPT:REF', '/OPT:ICF', '/DYNAMICBASE', '/NXCOMPAT', '/HIGHENTROPYVA', '/Brepro', '/MANIFEST:NO')
+        $libs = @('ws2_32.lib', 'gdi32.lib', 'user32.lib', 'shell32.lib', 'advapi32.lib', 'comdlg32.lib')
+        Lancer $cl ($c + @('/std:c++17', '/GR-', '/D_HAS_EXCEPTIONS=0', "/Fe$build\SublyCount.exe", 'main.cpp', "$build\main.res") + $l + @('/SUBSYSTEM:WINDOWS', '/STACK:262144') + $libs)
+        Lancer $cl ($c + @("/Fe$build\sublycount-host.exe", 'host.c', "$build\host.res") + $l + @('/SUBSYSTEM:CONSOLE', '/STACK:131072') + $libs)
+    } else {
+        Lancer $windres @('-DMAIN', '-I.', "-I$build", 'app.rc', "$build/main.res.o")
+        Lancer $windres @('-I.', "-I$build", 'app.rc', "$build/host.res.o")
+        $plus = @((Env 'APP_FLAGS') -split ' ' | Where-Object { $_ })
+        Lancer $gpp (@('-std=c++17', '-Os', '-fno-exceptions', '-fno-rtti', '-ffunction-sections', '-fdata-sections', '-Wall', '-Wextra', '-Wno-misleading-indentation', '-Wno-missing-field-initializers', '-Wno-cast-function-type', '-municode', '-mwindows', '-static', '-s', "-I$build") + $plus + @('-Wl,--gc-sections,--stack,262144,--dynamicbase,--nxcompat,--high-entropy-va', '-o', "$build/SublyCount.exe", 'main.cpp', "$build/main.res.o", '-lws2_32', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lcomdlg32'))
+        Lancer $gcc @('-Os', '-Wall', '-static', '-s', '-Wl,--gc-sections,--stack,131072,--dynamicbase,--nxcompat', '-o', "$build/sublycount-host.exe", 'host.c', "$build/host.res.o", '-lws2_32')
+    }
 } finally { Pop-Location }
 Signer (Join-Path $build 'SublyCount.exe')
 Signer (Join-Path $build 'sublycount-host.exe')
@@ -105,15 +128,10 @@ Etape "Compilation de l'installateur"
 Push-Location (Join-Path $racine 'installer')
 try {
     $env:SUBLYCOUNT_PAYLOAD = $charge
-    $rust = @()
-    if ($windows) {
-        # La chaîne GNU suffit : pas besoin de Visual Studio.
-        $rustup = Outil @('rustup') 'Installe Rust : https://rustup.rs'
-        Lancer $rustup @('toolchain', 'install', "stable-$cible", '--profile', 'minimal', '--no-self-update')
-        $rust = @("+stable-$cible")
-    }
-    if ($Tests) { Lancer $cargo ($rust + @('test', '--locked', '--target', $cible)) }
-    Lancer $cargo ($rust + @('build', '--release', '--locked', '--target', $cible))
+    # Le moteur C++ est inclus dans l'exe : rien à installer à côté.
+    if ($windows) { $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static -C link-arg=/Brepro' }
+    if ($Tests) { Lancer $cargo @('test', '--locked', '--target', $cible) }
+    Lancer $cargo @('build', '--release', '--locked', '--target', $cible)
 } finally { Pop-Location }
 
 Etape 'Livraison'

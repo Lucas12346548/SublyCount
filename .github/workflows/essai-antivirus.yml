@@ -1,0 +1,37 @@
+# Essai sur une branche : compile avec les outils de Microsoft, teste, puis analyse chaque fichier. Ne publie rien.
+name: Essai antivirus
+on:
+  push:
+    branches: [outils-microsoft]
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      RUST: 1.100.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install $env:RUST --no-self-update --profile minimal
+          rustup default $env:RUST
+      - name: Compiler
+        env:
+          UPDATE_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: ./build_installer.ps1 -Tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai
+          path: |
+            dist/*.exe
+            app/build/*.exe
+      - name: Installation réelle
+        run: ./installer/tester_windows.ps1 -Installateur (Get-Item dist/SublyCount-*.exe).FullName
+      - name: Analyser
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          PYTHONUTF8: 1
+        run: python .github/virustotal.py (Get-Content VERSION).Trim() resultat (Get-Item dist/SublyCount-*.exe).FullName app/build/SublyCount.exe app/build/sublycount-host.exe
