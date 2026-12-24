@@ -25,3 +25,43 @@ jobs:
         run: |
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
           python essais/mesure.py $d 1 ${{ inputs.minutes || '30' }}
+
+  compiler:
+    runs-on: ubuntu-24.04
+    env: { RUST: 1.100.1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
+          rustup toolchain install "$RUST" --no-self-update --profile minimal --target x86_64-pc-windows-gnu
+          rustup default "$RUST"
+      - name: Compiler
+        shell: pwsh
+        run: ./build_installer.ps1
+      - uses: actions/upload-artifact@v4
+        with: { name: nouvelle, path: dist/*.exe }
+
+  nouvelle:
+    needs: compiler
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env: { PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: nouvelle, path: setup }
+      - name: Navigateurs trouvés dans le registre
+        run: |
+          g++ -std=c++17 -municode -static -o nav.exe app/tests/navigateurs.cpp -lws2_32
+          ./nav.exe Chrome Edge Firefox
+      - name: Installer
+        run: |
+          $p = Start-Process (Get-Item setup/*.exe).FullName -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode) { throw "installation : $($p.ExitCode)" }
+      - name: Mesurer
+        run: |
+          $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+          python essais/mesure.py $d 3 ${{ inputs.minutes || '30' }}

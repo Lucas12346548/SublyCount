@@ -73,7 +73,8 @@ inline bool RegisterHost(const char* name) {
  Str extra; if (ReadFileText(P().data + L"\\extension-ids.txt", extra)) { extra += '\n'; Str line; for (char c : extra) { if ((unsigned char)c > 32) { line += c; continue; } if (ExtensionOrigin("chrome-extension://" + line)) ids.a.push_back(Json::Text("chrome-extension://" + line + "/")); line.clear(); } }
  Wide file = P().data + L"\\native\\" + W(name) + L".json"; MakeFolder(P().data + L"\\native"); if (!SaveJson(file, j)) return false;
  bool ok = true;
- for (auto root : {L"Software\\Google\\Chrome", L"Software\\Chromium", L"Software\\Microsoft\\Edge", L"Software\\BraveSoftware\\Brave-Browser"}) { Wide k = Wide(root) + L"\\NativeMessagingHosts\\" + W(name); if (RegSetKeyValueW(HKEY_CURRENT_USER, k.c_str(), nullptr, REG_SZ, file.c_str(), (DWORD)(file.size() + 1) * 2)) ok = false; }
+ for (auto root : {L"Software\\Google\\Chrome", L"Software\\Chromium", L"Software\\Microsoft\\Edge", L"Software\\BraveSoftware\\Brave-Browser", L"Software\\Vivaldi"}) { // Opera lit la clé de Chrome
+  Wide k = Wide(root) + L"\\NativeMessagingHosts\\" + W(name); if (RegSetKeyValueW(HKEY_CURRENT_USER, k.c_str(), nullptr, REG_SZ, file.c_str(), (DWORD)(file.size() + 1) * 2)) ok = false; }
  return ok;
 }
 
@@ -98,52 +99,84 @@ inline void ReadProfiles(const char* label, const Wide& exe, const Wide& root, s
  }
  if (out.size() == before && IsFolder(root + L"\\Default")) out.push_back({label, exe, "Default", "Profil principal"});
 }
-inline std::vector<Profile> FindProfiles() {
- struct B { const char* name; const wchar_t *exe, *path, *root; } list[] = {{"Brave", L"brave.exe", L"BraveSoftware\\Brave-Browser\\Application\\brave.exe", L"BraveSoftware\\Brave-Browser\\User Data"}, {"Chrome", L"chrome.exe", L"Google\\Chrome\\Application\\chrome.exe", L"Google\\Chrome\\User Data"}, {"Edge", L"msedge.exe", L"Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft\\Edge\\User Data"}};
- std::vector<Profile> out;
- for (auto& b : list) {
-  Wide exe; wchar_t v[MAX_PATH * 2];
-  for (auto var : {L"ProgramFiles", L"ProgramFiles(x86)", L"LOCALAPPDATA"}) { DWORD n = GetEnvironmentVariableW(var, v, MAX_PATH); if (exe.empty() && n && n < MAX_PATH && Exists(Wide(v) + L"\\" + b.path)) exe = Wide(v) + L"\\" + b.path; }
-  for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) { DWORD n = sizeof v; if (exe.empty() && !RegGetValueW(hive, (Wide(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + b.exe).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, v, &n)) { Wide p = v; if (p.size() > 2 && p[0] == '"') p = p.substr(1, p.size() - 2); if (Exists(p)) exe = p; } }
-  if (!exe.empty()) ReadProfiles(b.name, exe, P().local + L"\\" + b.root, out);
+struct Browser { const char *name, *key; const wchar_t *exe, *path, *root; bool roaming; };
+// key : mot présent dans le nom de la clé du registre où Windows liste les navigateurs installés.
+inline const std::vector<Browser>& Browsers() {
+ static const std::vector<Browser> list = {{"Brave", "brave", L"brave.exe", L"BraveSoftware\\Brave-Browser\\Application\\brave.exe", L"BraveSoftware\\Brave-Browser\\User Data", false}, {"Chrome", "google chrome", L"chrome.exe", L"Google\\Chrome\\Application\\chrome.exe", L"Google\\Chrome\\User Data", false}, {"Edge", "microsoft edge", L"msedge.exe", L"Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft\\Edge\\User Data", false},
+  {"Opera", "opera", L"opera.exe", L"Programs\\Opera\\opera.exe", L"Opera Software\\Opera Stable", true}, {"Vivaldi", "vivaldi", L"vivaldi.exe", L"Vivaldi\\Application\\vivaldi.exe", L"Vivaldi\\User Data", false}, {"Firefox", "firefox", L"firefox.exe", L"Mozilla Firefox\\firefox.exe", L"", false}};
+ return list;
+}
+// Premier programme d'une commande : "C:\x\brave.exe" --option, ou C:\x\brave.exe.
+inline Wide ProgramIn(Wide c) { if (!c.empty() && c[0] == '"') { size_t e = c.find(L'"', 1); return e == Wide::npos ? Wide() : c.substr(1, e - 1); } size_t e = c.find(L".exe"); return e == Wide::npos ? c : c.substr(0, e + 4); }
+inline Wide RegText(HKEY hive, const Wide& key) { wchar_t v[1024]; DWORD n = sizeof v; return RegGetValueW(hive, key.c_str(), nullptr, RRF_RT_REG_SZ, nullptr, v, &n) ? Wide() : Wide(v); }
+// Le registre d'abord, les dossiers habituels ensuite.
+inline Wide FindBrowser(const Browser& b) {
+ for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) for (auto base : {L"SOFTWARE\\Clients\\StartMenuInternet", L"SOFTWARE\\WOW6432Node\\Clients\\StartMenuInternet"}) {
+  HKEY k; if (RegOpenKeyExW(hive, base, 0, KEY_READ, &k)) continue; Wide found; wchar_t name[256];
+  for (DWORD i = 0; found.empty(); i++) { DWORD n = 256; if (RegEnumKeyExW(k, i, name, &n, nullptr, nullptr, nullptr, nullptr)) break; Str low = U(name); for (auto& c : low) if (c >= 'A' && c <= 'Z') c += 32; if (low.find(b.key) == Str::npos) continue; Wide p = ProgramIn(RegText(hive, Wide(base) + L"\\" + name + L"\\shell\\open\\command")); if (Exists(p)) found = p; }
+  RegCloseKey(k); if (!found.empty()) return found;
+ }
+ for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) { Wide p = ProgramIn(RegText(hive, Wide(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + b.exe)); if (!p.empty() && Exists(p)) return p; }
+ wchar_t v[MAX_PATH]; for (auto var : {L"ProgramFiles", L"ProgramFiles(x86)", L"LOCALAPPDATA"}) { DWORD n = GetEnvironmentVariableW(var, v, MAX_PATH); if (n && n < MAX_PATH && Exists(Wide(v) + L"\\" + b.path)) return Wide(v) + L"\\" + b.path; }
+ return L"";
+}
+// Firefox n'est donné que sur demande : l'extension n'existe pas pour lui.
+inline std::vector<Profile> FindProfiles(bool all = false) {
+ std::vector<Profile> out; wchar_t v[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"APPDATA", v, MAX_PATH); Wide roaming(v, n < MAX_PATH ? n : 0);
+ for (auto& b : Browsers()) {
+  if (!*b.root && !all) continue;
+  Wide exe = FindBrowser(b); if (exe.empty()) continue; if (!*b.root) { out.push_back({b.name, exe, "", "pas compatible"}); continue; }
+  size_t before = out.size(); Wide root = (b.roaming ? roaming : P().local) + L"\\" + b.root; ReadProfiles(b.name, exe, root, out);
+  if (out.size() == before && b.roaming && IsFolder(root)) out.push_back({b.name, exe, "", "Profil principal"}); // Opera range parfois son profil sans sous-dossier
  }
  return out;
 }
 // Page seule, sans onglet, dans le profil habituel.
 inline bool OpenBrowser(const Wide& exe, const Str& profile, const Str& url) {
- Str args = "\"" + U(exe) + "\""; if (ProfileName(profile)) args += " --profile-directory=\"" + profile + "\""; args += " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --app=\"" + url + "\"";
+ Str args = "\"" + U(exe) + "\""; if (ProfileName(profile)) args += " --profile-directory=\"" + profile + "\""; Str stem = FileStem(exe); args += " --disable-backgrounding-occluded-windows --disable-renderer-backgrounding " + Str(stem == "opera" || stem == "launcher" ? "\"" : "--app=\"") + url + "\""; // Opera n'a pas de page seule : l'extension la crée
  Wide line = W(args); STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi; if (!CreateProcessW(exe.c_str(), &line[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false; CloseHandle(pi.hThread); CloseHandle(pi.hProcess); return true;
 }
 
 // ---------------------------------------------------------------- serveur local, un seul fil, connexions non bloquantes
 struct Server {
- enum { Port = 18765, Slots = 24 };
- struct Conn { SOCKET s = INVALID_SOCKET; Str in; i64 until = 0; };
+ enum { Port = 18765, Slots = 40, Streams = 24 };
+ struct Conn { SOCKET s = INVALID_SOCKET; Str in; i64 until = 0; bool stream = false; Str sent; }; // stream : source OBS à l'écoute, sent : dernier état écrit
  Str key; CRITICAL_SECTION* lock; Link* link; std::function<void(int, i64, bool)> store;
- Str text[2]; bool ready[2] = {}, live = false; SOCKET listener = INVALID_SOCKET; Conn c[Slots];
+ Str text[2]; bool ready[2] = {}, live = false; SOCKET listener = INVALID_SOCKET, bell = INVALID_SOCKET; sockaddr_in bellAt{}; Conn c[Slots];
  bool Start() {
   WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return false;
   listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); int one = 1; setsockopt(listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char*)&one, 4);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(Port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   if (bind(listener, (sockaddr*)&a, sizeof a) || ::listen(listener, 16)) { closesocket(listener); return false; }
   u_long nb = 1; ioctlsocket(listener, FIONBIO, &nb);
+  // La sonnette : un octet envoyé à soi-même réveille le fil du serveur quand un nombre change. Aucune attente active.
+  bell = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); bellAt = a; bellAt.sin_port = 0; int z = sizeof bellAt; if (bind(bell, (sockaddr*)&bellAt, sizeof bellAt) || getsockname(bell, (sockaddr*)&bellAt, &z)) { closesocket(bell); closesocket(listener); return false; } ioctlsocket(bell, FIONBIO, &nb);
   HANDLE t = CreateThread(nullptr, 64 << 10, [](void* p) -> DWORD { ((Server*)p)->Loop(); return 0; }, this, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr); if (t) CloseHandle(t); return t != nullptr;
  }
+ void Ring() { if (bell != INVALID_SOCKET) sendto(bell, "!", 1, 0, (sockaddr*)&bellAt, sizeof bellAt); }
+ Str State() { EnterCriticalSection(lock); Str t = "{\"version\":\"" + link->appVersion + "\",\"live\":" + Str(live ? "true" : "false") + ",\"ready\":[" + (ready[0] ? "true," : "false,") + (ready[1] ? "true" : "false") + "],\"text\":[\"" + text[0] + "\",\"" + text[1] + "\"],\"revision\":[\"" + text[0] + "\",\"" + text[1] + "\"]}"; LeaveCriticalSection(lock); return t; }
+ // N'écrit que si l'état a changé depuis la dernière fois.
+ void Push(Conn& k, const Str& now) { if (k.sent == now) return; Str m = "data: " + now + "\n\n"; if (send(k.s, m.data(), (int)m.size(), 0) == (int)m.size()) k.sent = now; else Close(k); }
  void Close(Conn& k) { closesocket(k.s); k = Conn(); }
  void Loop() {
   for (;;) {
-   fd_set r; FD_ZERO(&r); FD_SET(listener, &r); bool any = false; for (auto& k : c) if (k.s != INVALID_SOCKET) { FD_SET(k.s, &r); any = true; }
+   fd_set r; FD_ZERO(&r); FD_SET(listener, &r); FD_SET(bell, &r); bool any = false; for (auto& k : c) if (k.s != INVALID_SOCKET) { FD_SET(k.s, &r); any |= !k.stream; }
    timeval t{1, 0}; if (select(0, &r, nullptr, nullptr, any ? &t : nullptr) == SOCKET_ERROR) { Sleep(200); continue; }
    if (FD_ISSET(listener, &r)) { SOCKET s = accept(listener, nullptr, nullptr); if (s != INVALID_SOCKET) { Conn* free = nullptr; for (auto& k : c) if (k.s == INVALID_SOCKET) free = &k; if (!free) closesocket(s); else { u_long nb = 1; ioctlsocket(s, FIONBIO, &nb); free->s = s; free->until = Now() + 3000; } } }
-   i64 now = Now();
+   i64 now = Now(); if (FD_ISSET(bell, &r)) { char b[64]; while (recv(bell, b, sizeof b, 0) > 0) {} Str s = State(); for (auto& k : c) if (k.s != INVALID_SOCKET && k.stream) Push(k, s); }
    for (auto& k : c) {
     if (k.s == INVALID_SOCKET) continue;
     if (FD_ISSET(k.s, &r)) {
      char b[2048]; int n = recv(k.s, b, sizeof b, 0);
      if (n <= 0) { if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK) Close(k); continue; }
-     k.in.append(b, n); Str answer; if (Handle(k.in, answer)) { send(k.s, answer.data(), (int)answer.size(), 0); shutdown(k.s, SD_SEND); Close(k); continue; }
+     if (k.stream) continue;
+     k.in.append(b, n); Str answer; if (!k.in.compare(0, 12, "GET /events ") && k.in.find("\r\n\r\n") != Str::npos) {
+      int streams = 0; for (auto& o : c) streams += o.stream; if (streams >= Streams || Header(k.in, "Host") != "127.0.0.1:18765") { Str no = Reply("403 Forbidden", "text/plain", ""); send(k.s, no.data(), (int)no.size(), 0); shutdown(k.s, SD_SEND); Close(k); continue; }
+      Str yes = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n"; send(k.s, yes.data(), (int)yes.size(), 0); k.in.clear(); k.in.shrink_to_fit(); k.stream = true; Push(k, State()); continue;
+     }
+     if (Handle(k.in, answer)) { send(k.s, answer.data(), (int)answer.size(), 0); shutdown(k.s, SD_SEND); Close(k); continue; }
     }
-    if (now > k.until || k.in.size() > 14000) Close(k);
+    if (!k.stream && (now > k.until || k.in.size() > 14000)) Close(k);
    }
   }
  }
@@ -183,8 +216,7 @@ struct Server {
   }
   if (method != "GET") { out = Reply("405 Method Not Allowed", "text/plain", ""); return true; }
   if (path == "/state") {
-   EnterCriticalSection(lock); Str t = "{\"version\":\"" + link->appVersion + "\",\"live\":" + Str(live ? "true" : "false") + ",\"ready\":[" + (ready[0] ? "true," : "false,") + (ready[1] ? "true" : "false") + "],\"text\":[\"" + text[0] + "\",\"" + text[1] + "\"],\"revision\":[\"" + text[0] + "\",\"" + text[1] + "\"]}"; LeaveCriticalSection(lock);
-   out = Reply("200 OK", "application/json", t); return true;
+   out = Reply("200 OK", "application/json", State()); return true;
   }
   // Une source OBS restée ouverte depuis la 1.30 demande encore ces images.
   if (path == "/frame1.png" || path == "/frame2.png") { EnterCriticalSection(lock); int i = path[6] - '1'; Str t = live && ready[i] ? text[i] : ""; LeaveCriticalSection(lock); out = t.empty() ? Reply("404 Not Found", "text/plain", "") : Reply("200 OK", "image/svg+xml", NumberSvg(t)); return true; }
