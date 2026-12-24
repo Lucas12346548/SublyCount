@@ -24,6 +24,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: test "$GITHUB_REF_NAME" = "v$(tr -d '\r\n ' < VERSION)"
       - name: Outils
+        timeout-minutes: 10 # les serveurs de paquets se bloquent parfois
         run: |
           sudo apt-get update
           sudo apt-get install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
