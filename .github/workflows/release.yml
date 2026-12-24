@@ -57,6 +57,13 @@ jobs:
           name: dist
           path: dist
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programmes
+          path: |
+            app/build/SublyCount.exe
+            app/build/sublycount-host.exe
+          if-no-files-found: error
 
   tester:
     needs: compiler
@@ -70,9 +77,55 @@ jobs:
       - name: Installation, réparation et désinstallation réelles
         run: ./installer/tester_windows.ps1 -Installateur (Get-Item dist/SublyCount-*.exe).FullName
 
-  publier:
+  # Une version déjà publiée n'est pas analysée une deuxième fois.
+  nouvelle:
     needs: tester
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '\r\n ' < VERSION)
+          if gh release view "v$version" > /dev/null 2>&1; then echo "La version $version est déjà publiée."; else echo "version=$version" >> "$GITHUB_OUTPUT"; fi
+
+  # Avant de publier : zéro détection chez VirusTotal, sinon rien ne sort. Secret VT_API_KEY.
+  virustotal:
+    needs: nouvelle
+    if: needs.nouvelle.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: VirusTotal
+      url: ${{ steps.scan.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: programmes, path: programmes }
+      - name: Analyser
+        id: scan
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          VT_BLOQUER: oui
+          VERSION: ${{ needs.nouvelle.outputs.version }}
+        run: |
+          [ -n "$VT_API_KEY" ] || { echo "::error::Secret VT_API_KEY absent : la version n'est pas vérifiée, donc pas publiée."; exit 1; }
+          python3 .github/virustotal.py "$VERSION" resultat "dist/SublyCount-$VERSION.exe" programmes/SublyCount.exe programmes/sublycount-host.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: virustotal
+          path: resultat
+          if-no-files-found: ignore
+
+  publier:
+    needs: [nouvelle, virustotal]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -80,20 +133,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: dist, path: dist }
-      - name: Publier si la version est nouvelle
+      - uses: actions/download-artifact@v4
+        with: { name: virustotal, path: resultat }
+      - name: Publier
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          version: ${{ needs.nouvelle.outputs.version }}
         run: |
-          version=$(tr -d '\r\n ' < VERSION)
-          if gh release view "v$version" > /dev/null 2>&1; then
-            echo "La version $version est déjà publiée."
-            exit 0
-          fi
-          rm dist/tests-moteur.exe
           shopt -s nullglob # la fiche de mise à jour n'existe pas sans la clé
           (cd dist && sha256sum -c "SublyCount-$version.exe.sha256")
           # Les versions 1.45 et avant cherchent leur mise à jour sous l'ancien nom.
           mkdir compat && cp "dist/SublyCount-$version.exe" compat/SublyCountSetup.exe
           awk -v v="## Version $version" '$0==v{p=1;next} /^## /{p=0} p' CHANGEMENTS.md > notes.md
+          { echo; cat resultat/notes.md; } >> notes.md
           gh release create "v$version" "dist/SublyCount-$version.exe#SublyCount $version pour Windows" "dist/SublyCount-$version.exe.sha256" dist/sublycount-update.txt* "compat/SublyCountSetup.exe#Fichier interne pour les anciennes versions" --target "$GITHUB_SHA" --latest --title "SublyCount $version" --notes-file notes.md
+      - name: Carte et badge du README
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/carte.sh "v${{ needs.nouvelle.outputs.version }}"

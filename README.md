@@ -9,6 +9,7 @@
 <a href="https://github.com/Lucas12346548/SublyCount/releases"><img src="https://img.shields.io/github/downloads/Lucas12346548/SublyCount/total?label=t%C3%A9l%C3%A9chargements&color=0a84ff" alt="Nombre de téléchargements"></a>
 <img src="https://img.shields.io/badge/Windows-10%20et%2011%2C%2064%20bits-0a84ff" alt="Windows 10 et 11, 64 bits">
 <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-0a84ff" alt="Licence MIT"></a>
+<a href="#sécurité"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FLucas12346548%2FSublyCount%2Fvirustotal%2Fbadge.json&cacheSeconds=300" alt="Résultat VirusTotal"></a>
 </p>
 
 <p align="center"><a href="https://github.com/Lucas12346548/SublyCount/releases/latest"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger%20pour%20Windows-0a84ff?style=for-the-badge" height="46" alt="Télécharger pour Windows"></a></p>
@@ -88,6 +89,12 @@ Ouverture des pages au démarrage, pause de l'affichage dans OBS, état de tes d
 
 <img src="images/reglages.png" width="640" alt="Écran des réglages">
 
+## Sécurité
+
+<a href="https://github.com/Lucas12346548/SublyCount/deployments/VirusTotal"><img src="https://raw.githubusercontent.com/Lucas12346548/SublyCount/virustotal/carte.svg" width="760" alt="Résultat de l'analyse VirusTotal de la dernière version"></a>
+
+Avant la publication d'une nouvelle version, l'installateur, le logiciel et le relais passent chez [VirusTotal](https://www.virustotal.com), qui les teste avec environ 70 antivirus. Si un seul signale quelque chose, la version n'est pas publiée. Le rapport est dans les notes de chaque version et dans "Deployments".
+
 ## Bon à savoir
 
 1. YouTube Studio doit rester ouvert. SublyCount garde la page dans sa fenêtre.
@@ -137,7 +144,7 @@ Une seule fois :
 2. Ajoute les nouveautés dans `CHANGEMENTS.md`, sous `## Version 1.43.0`.
 3. Envoie le changement sur `main`. C'est tout.
 
-GitHub compile, teste sur Windows, puis publie tout seul `SublyCount-1.43.0.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
+GitHub compile, teste sur Windows, vérifie avec VirusTotal (secret `VT_API_KEY`), puis publie tout seul `SublyCount-1.43.0.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.
 
 Pour signer aussi les `.exe` avec un certificat Windows, ajoute les secrets `SIGN_PFX_BASE64` (le fichier .pfx en base64) et `SIGN_PASSWORD`.
 
