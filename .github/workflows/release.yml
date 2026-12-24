@@ -29,8 +29,8 @@ jobs:
       - name: Outils
         timeout-minutes: 10 # les serveurs de paquets se bloquent parfois
         run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20 install -y g++-mingw-w64-x86-64 osslsigncode libfontconfig1-dev pkg-config
           rustup toolchain install "$RUST" --no-self-update --profile minimal --target x86_64-pc-windows-gnu
           rustup default "$RUST"
       - name: Tests de la logique

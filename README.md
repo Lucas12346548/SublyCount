@@ -27,11 +27,11 @@ Les nombres de toutes les images sont fictifs. Les captures viennent d'un PC de 
 
 **[Télécharger SublyCount, dernière version](https://github.com/Lucas12346548/SublyCount/releases/latest)**
 
-Windows 10 ou 11, 64 bits. Navigateur Brave, Chrome ou Edge.
+Windows 10 ou 11, 64 bits. Navigateur Brave, Chrome, Edge, Opera ou Vivaldi. Firefox n'est pas compatible.
 
 ## Ce que fait le logiciel
 
-1. Le nombre exact de tes abonnés, lu chaque seconde.
+1. Le nombre exact de tes abonnés, mis à jour dès qu'il change dans YouTube Studio.
 2. Deux chaînes, avec un bouton pour passer de l'une à l'autre.
 3. Les chiffres défilent quand le nombre change. Un +1 rouge apparaît quand tu gagnes un abonné.
 4. L'évolution du jour et les nouveaux abonnés du jour.
@@ -152,7 +152,7 @@ Dix secondes après son lancement, SublyCount lit la fiche de la dernière versi
 | Dossier | Contenu |
 |---|---|
 | `app` | le logiciel, en C++ et C |
-| `extension` | l'extension Brave, Chrome et Edge |
+| `extension` | l'extension pour Brave, Chrome, Edge, Opera et Vivaldi |
 | `installer` | l'installateur, en Rust et Slint |
 | `images` | la bannière, le logo et les captures |
 

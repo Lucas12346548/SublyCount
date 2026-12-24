@@ -9,7 +9,7 @@
 6. Navigateur fermé pendant que le logiciel tourne : il se rouvre tout seul, avec un délai qui augmente.
 7. Internet coupé et session Google expirée sont affichés clairement. Les pages reprennent après une coupure ou une sortie de veille.
 8. Tous les processus du logiciel s'arrêtent quand tu quittes, relais compris.
-9. L'aperçu fermé reprend une petite taille et rend sa mémoire. L'animation s'arrête quand la fenêtre est réduite.
+9. L'aperçu fermé reprend une petite taille et rend sa mémoire. L'animation du nombre demande moins de calcul et s'arrête quand la fenêtre est réduite.
 
 ## Version 1.46.0
 1. Le fichier à télécharger porte maintenant le nom et la version : `SublyCount-1.46.0.exe`. La version est aussi écrite en haut de l'installateur.

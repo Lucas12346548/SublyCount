@@ -26,7 +26,12 @@ struct Canvas {
    if (a) { DWORD& p = px[(y - area.top) * w + X - area.left]; p = Mix(p, c, a); }
   }
  }
- void Glow(RECT r, float strength) { RECT x; if (!IntersectRect(&x, &r, &area)) return; GdiFlush(); float cx = (r.left + r.right) / 2.f, cy = (r.top + r.bottom) / 2.f, rx = (r.right - r.left) * .44f, ry = (r.bottom - r.top) / 2.f; for (int y = x.top; y < x.bottom; y++) for (int X = x.left; X < x.right; X++) { float u = (X - cx) / rx, v = (y - cy) / ry, d = 1 - std::sqrt(u * u + v * v); if (d > 0) { DWORD& p = px[(y - area.top) * w + X - area.left]; p = Mix(p, Red, (int)(120 * strength * d)); } } }
+ // Halo dessiné sur le fond uni, avant les chiffres. Les teintes sont calculées une fois par image, pas une fois par point.
+ void Glow(RECT r, float strength) {
+  RECT x; if (!IntersectRect(&x, &r, &area)) return; GdiFlush(); float cx = (r.left + r.right) / 2.f, cy = (r.top + r.bottom) / 2.f, rx = (r.right - r.left) * .44f, ry = (r.bottom - r.top) / 2.f, k = 1 / (rx * rx);
+  DWORD shade[1025], ground = GetRValue(Back) << 16 | GetGValue(Back) << 8 | GetBValue(Back); for (int i = 0; i <= 1024; i++) shade[i] = Mix(ground, Red, (int)(120 * strength * (1 - std::sqrt(i / 1024.f))));
+  for (int y = x.top; y < x.bottom; y++) { float v = (y - cy) / ry, v2 = v * v; if (v2 >= 1) continue; int half = (int)(rx * std::sqrt(1 - v2)), a = std::max<int>(x.left, (int)cx - half), b = std::min<int>(x.right, (int)cx + half + 1); DWORD* p = px + (y - area.top) * w - area.left; for (int X = a; X < b; X++) { float u = X - cx; p[X] = shade[std::min(1024, (int)((u * u * k + v2) * 1024))]; } }
+ }
  void Write(const Str& t, RECT r, int size, bool bold, COLORREF c, UINT how) { SelectObject(dc, AllFonts().Get(size, bold)); SetTextColor(dc, c); Wide v = W(t); DrawTextW(dc, v.c_str(), (int)v.size(), &r, how | DT_NOPREFIX); }
  void Pixels(const BYTE* bgra, int iw, int ih, int x0, int y0) { GdiFlush(); for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) { int X = x0 + x - area.left, Y = y0 + y - area.top; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const BYTE* s = bgra + (y * iw + x) * 4; if (s[3]) px[Y * w + X] = Mix(px[Y * w + X], RGB(s[2], s[1], s[0]), s[3]); } }
 };
@@ -35,6 +40,7 @@ struct Canvas {
 struct Rolling {
  i64 from = -1, to = -1; ULONGLONG began = 0; enum { Roll = 900, Glow = 2400 };
  bool Active() const { return began != 0; }
+ bool Moving() const { return began && GetTickCount64() - began < Roll; }
  void Show(i64 v) { from = to = v; began = 0; }
  void Animate(i64 v) { if (to < 0) { Show(v); return; } from = to; to = v; began = GetTickCount64(); }
  void Paint(Canvas& c, RECT r) {

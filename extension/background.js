@@ -601,7 +601,8 @@ chrome.alarms.create('sublycount-keepalive', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'sublycount-keepalive') return; await ready;
   if (!asleep) { connect(); beat(); return; }
-  // Page Studio déjà ouverte alors que l'extension dort : le logiciel a pu être lancé sans ouvrir ses pages.
+  // Page Studio déjà ouverte alors que l'extension dort : le logiciel a pu être lancé sans ouvrir ses pages. Un regard toutes les 2 minutes.
+  const { peek = 0 } = await chrome.storage.session.get('peek'); if (Date.now() - peek < 115000) return; await chrome.storage.session.set({ peek: Date.now() });
   try { if ((await chrome.tabs.query({ url: 'https://studio.youtube.com/*' })).some(t => isSubscriberPage(t.url))) wakeUp(); } catch {}
 });
 chrome.runtime.onStartup.addListener(wakeUp);
