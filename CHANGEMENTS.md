@@ -1,5 +1,9 @@
 # Changements
 
+## Version 1.43.3
+1. La fenêtre de l'extension dit maintenant que le nom du dernier abonné public est transmis au logiciel, sur ce PC.
+2. Images de la page du projet refaites avec la version actuelle.
+
 ## Version 1.43.2
 1. Mise à jour automatique activée avec les nouveautés 1.43. Installe la à la main une fois.
 
