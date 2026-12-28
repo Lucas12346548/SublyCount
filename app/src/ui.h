@@ -4,7 +4,7 @@
 #include "system.h"
 #include <cmath>
 enum : COLORREF { Back = RGB(15, 15, 15), Card = RGB(28, 28, 28), Text = RGB(241, 241, 241), Muted = RGB(170, 170, 170), Red = RGB(255, 0, 51), Amber = RGB(255, 190, 60), Green = RGB(62, 207, 112), Gray = RGB(42, 42, 42) };
-enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture };
+enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row };
 enum : unsigned { Center = 1, Wrap = 2, Bold = 4, Primary = 8, Off = 16, OnCard = 32 };
 struct Item { Kind kind; RECT r; Str text; int size = 13; COLORREF color = Text; unsigned flags = 0; int id = 0; bool operator==(const Item& o) const { return kind == o.kind && EqualRect(&r, &o.r) && text == o.text && size == o.size && color == o.color && flags == o.flags && id == o.id; } };
 inline RECT Rc(int x, int y, int w, int h) { return {x, y, x + w, y + h}; }
@@ -13,13 +13,14 @@ struct Fonts { struct F { int size; bool bold; HFONT h; }; std::vector<F> list; 
 inline Fonts& AllFonts() { static Fonts f; return f; }
 
 struct Canvas {
- HDC dc; HBITMAP bmp; HGDIOBJ old; DWORD* px; RECT area; int w, h;
- Canvas(HDC target, RECT a) : area(a), w(a.right - a.left), h(a.bottom - a.top) { BITMAPINFO i{}; i.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; dc = CreateCompatibleDC(target); bmp = CreateDIBSection(target, &i, DIB_RGB_COLORS, (void**)&px, nullptr, 0); old = SelectObject(dc, bmp); SetWindowOrgEx(dc, a.left, a.top, nullptr); SetBkMode(dc, TRANSPARENT); }
+ HDC dc; HBITMAP bmp; HGDIOBJ old; DWORD* px; RECT area, box; int w, h; // box : partie où le dessin est permis
+ Canvas(HDC target, RECT a) : area(a), box(a), w(a.right - a.left), h(a.bottom - a.top) { BITMAPINFO i{}; i.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; dc = CreateCompatibleDC(target); bmp = CreateDIBSection(target, &i, DIB_RGB_COLORS, (void**)&px, nullptr, 0); old = SelectObject(dc, bmp); SetWindowOrgEx(dc, a.left, a.top, nullptr); SetBkMode(dc, TRANSPARENT); }
+ void Clip(const RECT* r) { if (!r) { box = area; SelectClipRgn(dc, nullptr); return; } if (!IntersectRect(&box, r, &area)) box = {area.left, area.top, area.left, area.top}; HRGN g = CreateRectRgn(box.left - area.left, box.top - area.top, box.right - area.left, box.bottom - area.top); SelectClipRgn(dc, g); DeleteObject(g); }
  ~Canvas() { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); }
  static DWORD Mix(DWORD b, COLORREF c, int a) { int r = b >> 16 & 255, g = b >> 8 & 255, l = b & 255; return (r + (GetRValue(c) - r) * a / 255) << 16 | (g + (GetGValue(c) - g) * a / 255) << 8 | (l + (GetBValue(c) - l) * a / 255); }
- void Fill(RECT r, COLORREF c) { RECT x; if (!IntersectRect(&x, &r, &area)) return; GdiFlush(); DWORD v = GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c); for (int y = x.top; y < x.bottom; y++) std::fill_n(px + (y - area.top) * w + x.left - area.left, x.right - x.left, v); }
+ void Fill(RECT r, COLORREF c) { RECT x; if (!IntersectRect(&x, &r, &box)) return; GdiFlush(); DWORD v = GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c); for (int y = x.top; y < x.bottom; y++) std::fill_n(px + (y - area.top) * w + x.left - area.left, x.right - x.left, v); }
  void Round(RECT r, float radius, COLORREF c) {
-  RECT x; if (!IntersectRect(&x, &r, &area)) return; GdiFlush();
+  RECT x; if (!IntersectRect(&x, &r, &box)) return; GdiFlush();
   for (int y = x.top; y < x.bottom; y++) for (int X = x.left; X < x.right; X++) {
    float dx = std::max({r.left + radius - (X + .5f), X + .5f - (r.right - radius), 0.f}), dy = std::max({r.top + radius - (y + .5f), y + .5f - (r.bottom - radius), 0.f});
    int a = 255; if (dx > 0 && dy > 0) { float d = radius - std::sqrt(dx * dx + dy * dy) + .5f; a = d <= 0 ? 0 : d >= 1 ? 255 : (int)(d * 255); }
@@ -33,13 +34,15 @@ struct Canvas {
   for (int y = x.top; y < x.bottom; y++) { float v = (y - cy) / ry, v2 = v * v; if (v2 >= 1) continue; int half = (int)(rx * std::sqrt(1 - v2)), a = std::max<int>(x.left, (int)cx - half), b = std::min<int>(x.right, (int)cx + half + 1); DWORD* p = px + (y - area.top) * w - area.left; for (int X = a; X < b; X++) { float u = X - cx; p[X] = shade[std::min(1024, (int)((u * u * k + v2) * 1024))]; } }
  }
  void Write(const Str& t, RECT r, int size, bool bold, COLORREF c, UINT how) { SelectObject(dc, AllFonts().Get(size, bold)); SetTextColor(dc, c); Wide v = W(t); DrawTextW(dc, v.c_str(), (int)v.size(), &r, how | DT_NOPREFIX); }
+ // Dessin d'un octet d'opacité par point, dans la couleur voulue.
+ void Mask(const BYTE* a, int size, int x0, int y0, COLORREF c) { GdiFlush(); for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) { int X = x0 + x, Y = y0 + y; if (X < box.left || Y < box.top || X >= box.right || Y >= box.bottom) continue; DWORD& p = px[(Y - area.top) * w + X - area.left]; p = Mix(p, c, a[y * size + x]); } }
  void Pixels(const BYTE* bgra, int iw, int ih, int x0, int y0) { GdiFlush(); for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) { int X = x0 + x - area.left, Y = y0 + y - area.top; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const BYTE* s = bgra + (y * iw + x) * 4; if (s[3]) px[Y * w + X] = Mix(px[Y * w + X], RGB(s[2], s[1], s[0]), s[3]); } }
 };
 
 // Grand nombre à chiffres défilants. L'animation ne tourne que pendant un changement.
 struct Rolling {
  i64 from = -1, to = -1; ULONGLONG began = 0; enum { Roll = 900, Glow = 2400 };
- bool Active() const { return began != 0; }
+ bool Active() const { return began && GetTickCount64() - began < Glow; } // à l'heure, pas au dessin : un nombre caché ne se dessine pas
  bool Moving() const { return began && GetTickCount64() - began < Roll; }
  void Show(i64 v) { from = to = v; began = 0; }
  void Animate(i64 v) { if (to < 0) { Show(v); return; } from = to; to = v; began = GetTickCount64(); }
@@ -63,21 +66,19 @@ struct Rolling {
 
 struct Screen {
  HWND h = nullptr; std::vector<Item> items; int hot = 0, pressed = 0, focus = 0; bool keys = false;
- Rolling number; const BYTE* logo = nullptr; int logoSize = 0; std::vector<BYTE> picture; int pw = 0, ph = 0; std::function<void(int)> click;
+ std::vector<Item> top; bool modal = false; std::function<void(Canvas&)> over; std::function<bool(UINT, WPARAM, LPARAM)> first; // panneau posé sur l'écran : ses éléments, son dessin, ses messages
+ std::vector<Item>& Active() { return modal ? top : items; }
+ Rolling number; const BYTE* icons = nullptr; const BYTE* logo = nullptr; int logoSize = 0; std::vector<BYTE> picture; int pw = 0, ph = 0; std::function<void(int)> click;
  void Put(std::vector<Item>& next) {
   if (next == items) return; size_t n = std::max(items.size(), next.size());
   for (size_t i = 0; i < n; i++) { bool a = i < items.size(), b = i < next.size(); if (a && b && items[i] == next[i]) continue; if (a) InvalidateRect(h, &items[i].r, FALSE); if (b) InvalidateRect(h, &next[i].r, FALSE); }
   items.swap(next); items.shrink_to_fit();
  }
- Item* At(int x, int y) { for (size_t i = items.size(); i-- > 0;) { auto& t = items[i]; if (t.id && !(t.flags & Off) && x >= t.r.left && x < t.r.right && y >= t.r.top && y < t.r.bottom) return &t; } return nullptr; }
- void Redraw(int id) { for (auto& t : items) if (t.id == id && id) InvalidateRect(h, &t.r, FALSE); }
+ Item* At(int x, int y) { auto& list = Active(); for (size_t i = list.size(); i-- > 0;) { auto& t = list[i]; if (t.id && !(t.flags & Off) && x >= t.r.left && x < t.r.right && y >= t.r.top && y < t.r.bottom) return &t; } return nullptr; }
+ void Redraw(int id) { for (auto& t : Active()) if (t.id == id && id) InvalidateRect(h, &t.r, FALSE); }
  void RedrawNumber() { for (auto& t : items) if (t.kind == Number) InvalidateRect(h, &t.r, FALSE); }
- void Paint() {
-  PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
-  if (!IsRectEmpty(&ps.rcPaint)) {
-   Canvas c(dc, ps.rcPaint); c.Fill(ps.rcPaint, Back);
-   for (auto& t : items) {
-    RECT x; if (!IntersectRect(&x, &t.r, &ps.rcPaint)) continue; int height = t.r.bottom - t.r.top; bool off = t.flags & Off, over = t.id && t.id == hot && !off;
+ void Draw(Canvas& c, const Item& t) {
+    int height = t.r.bottom - t.r.top; bool off = t.flags & Off, over = t.id && t.id == hot && !off;
     switch (t.kind) {
      case Label: c.Write(t.text, t.r, t.size, t.flags & Bold, t.color, (t.flags & Center ? DT_CENTER : DT_LEFT) | (t.flags & Wrap ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)); break;
      case Button: { bool p = t.flags & Primary; COLORREF f = off ? RGB(30, 30, 30) : p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, 18, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, std::min(16.f, (height - 4) / 2.f), f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, std::min(18.f, (height - 2) / 2.f), f); } c.Write(t.text, t.r, t.size, true, off ? RGB(110, 110, 110) : RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
@@ -86,16 +87,25 @@ struct Screen {
      case Number: number.Paint(c, t.r); break;
      case Logo: if (logo) c.Pixels(logo, logoSize, logoSize, t.r.left, t.r.top); break;
      case Picture: c.Round(t.r, 8, RGB(70, 70, 70)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
+     case Cross: { if (over || (keys && focus == t.id)) c.Round(t.r, height / 2.f, keys && focus == t.id ? RGB(90, 90, 90) : RGB(58, 58, 58)); if (icons) c.Mask(icons + 5 * 324, 18, (t.r.left + t.r.right) / 2 - 9, (t.r.top + t.r.bottom) / 2 - 9, over ? Text : Muted); break; }
+     case Row: break; // dessinée par le panneau
      case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) { RECT r = t.r; InflateRect(&r, 0, 0); c.Round(r, height / 2.f, Text); } RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
     }
-   }
+ }
+ void Paint() {
+  PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
+  if (!IsRectEmpty(&ps.rcPaint)) {
+   Canvas c(dc, ps.rcPaint); c.Fill(ps.rcPaint, Back);
+   for (auto& t : items) { RECT x; if (IntersectRect(&x, &t.r, &ps.rcPaint)) Draw(c, t); }
+   if (modal && over) over(c);
    GdiFlush(); BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, c.w, c.h, c.dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
   }
   EndPaint(h, &ps);
  }
- void Next(bool back) { std::vector<int> ids; for (auto& t : items) if (t.id && !(t.flags & Off)) ids.push_back(t.id); if (ids.empty()) return; int at = -1; for (size_t i = 0; i < ids.size(); i++) if (ids[i] == focus) at = (int)i; int old = focus, n = (int)ids.size(); focus = ids[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n]; keys = true; Redraw(old); Redraw(focus); }
+ void Next(bool back) { std::vector<int> ids; for (auto& t : Active()) if (t.id && !(t.flags & Off)) ids.push_back(t.id); if (ids.empty()) return; int at = -1; for (size_t i = 0; i < ids.size(); i++) if (ids[i] == focus) at = (int)i; int old = focus, n = (int)ids.size(); focus = ids[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n]; keys = true; Redraw(old); Redraw(focus); }
  // Vrai si le message est entièrement traité.
  bool Handle(UINT m, WPARAM wp, LPARAM lp) {
+  if (modal && first && first(m, wp, lp)) return true;
   int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
   switch (m) {
    case WM_PAINT: Paint(); return true;
@@ -104,7 +114,7 @@ struct Screen {
    case WM_MOUSELEAVE: { int old = hot; hot = 0; Redraw(old); return true; }
    case WM_LBUTTONDOWN: { Item* t = At(x, y); pressed = t ? t->id : 0; if (keys) { keys = false; Redraw(focus); } SetFocus(h); if (pressed) SetCapture(h); return true; }
    case WM_LBUTTONUP: { int was = pressed; pressed = 0; if (GetCapture() == h) ReleaseCapture(); Item* t = At(x, y); if (was && t && t->id == was) { focus = was; if (click) click(was); } return true; }
-   case WM_KEYDOWN: if (wp == VK_TAB) { Next(GetKeyState(VK_SHIFT) < 0); return true; } if ((wp == VK_RETURN || wp == VK_SPACE) && keys && focus) { for (auto& t : items) if (t.id == focus && !(t.flags & Off)) { int id = focus; if (click) click(id); break; } return true; } return false;
+   case WM_KEYDOWN: if (wp == VK_TAB) { Next(GetKeyState(VK_SHIFT) < 0); return true; } if ((wp == VK_RETURN || wp == VK_SPACE) && keys && focus) { for (auto& t : Active()) if (t.id == focus && !(t.flags & Off)) { int id = focus; if (click) click(id); break; } return true; } return false;
    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT && (HWND)wp == h) { POINT p; GetCursorPos(&p); ScreenToClient(h, &p); SetCursor(LoadCursor(nullptr, At(p.x, p.y) ? IDC_HAND : IDC_ARROW)); return true; } return false;
   }
   return false;

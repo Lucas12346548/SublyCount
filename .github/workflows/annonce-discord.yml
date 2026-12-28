@@ -91,7 +91,7 @@ jobs:
                   "author": {"name": nom, "icon_url": f"{images}/logo.png", "url": f"https://github.com/{depot}"},
                   "title": titre,
                   "url": r["html_url"],
-                  "description": f"### Nouveautés\n{nouveautes}",
+                  "description": nouveautes if nouveautes.startswith("###") else f"### Nouveautés\n{nouveautes}",
                   "color": int(env["COULEUR"], 16),
                   "fields": champs,
                   "image": {"url": f"{images}/banniere.png"},
