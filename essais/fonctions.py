@@ -4,6 +4,7 @@ from commun import *
 from PIL import Image, ImageGrab
 S = pathlib.Path("captures"); S.mkdir(exist_ok=True); SESSION = DATA / "session-comptes.json"; JOURNAL = DATA / "journal.txt"; rates = []
 def photo(nom):
+    U.SetWindowPos(fenetre(), w.HWND(-1), 0, 0, 0, 0, 0x13); time.sleep(.3)  # au-dessus de tout le temps de la capture
     r = w.RECT(); U.GetClientRect(fenetre(), ctypes.byref(r)); p = w.POINT(0, 0); U.ClientToScreen(fenetre(), ctypes.byref(p)); im = ImageGrab.grab((p.x, p.y, p.x + r.right, p.y + r.bottom)); im.save(S / f"{nom}.png"); return im
 def clic(x, y, pause=.7):
     for m, k in ((0x200, 0), (0x201, 1), (0x202, 0)): U.PostMessageW(fenetre(), m, k, y << 16 | x)
