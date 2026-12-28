@@ -1,5 +1,5 @@
 // Panneau des notes de version : « Quoi de neuf » après une mise à jour, et l'historique complet.
-// Il se dessine sur la fenêtre principale, assombrie derrière lui. Son contenu vient de CHANGEMENTS.md, lu dans l'exe : rien à changer ici pour une nouvelle version.
+// Il se dessine sur la fenêtre principale, assombrie derrière lui. Son contenu vient de CHANGEMENTS.md et de ses traductions, lus dans l'exe : rien à changer ici pour une nouvelle version.
 #pragma once
 #include "ui.h"
 struct NotesPanel {
@@ -9,7 +9,7 @@ struct NotesPanel {
  std::vector<NoteVersion> list; std::vector<char> wide; std::vector<Line> lines; RECT card{}, view{}; int cw = 0, ch = 0, total = 0, grab = 0; float scroll = 0, target = 0;
 
  static COLORREF Tint(int kind) { static const COLORREF c[] = {RGB(255, 82, 112), RGB(94, 170, 255), Green, Amber, RGB(190, 146, 255)}; return c[kind]; }
- static Str ReadFile() { HMODULE me = GetModuleHandleW(nullptr); HRSRC r = FindResourceW(me, MAKEINTRESOURCEW(3), (LPCWSTR)RT_RCDATA); return r ? Str((const char*)LockResource(LoadResource(me, r)), SizeofResource(me, r)) : Str(); }
+ static Str ReadFile() { Str t = ResourceText(20 + AllTexts().now); return t.empty() ? ResourceText(20) : t; } // le fichier de la langue choisie
  int Max() const { return std::max(0, total - int(view.bottom - view.top)); }
  RECT Bar() const { int h = view.bottom - view.top, t = std::max(36, h * h / std::max(1, total)); return Rc(card.right - 13, view.top + (Max() ? (int)((h - t) * scroll / Max()) : 0), 6, t); }
  void Dirty() { InvalidateRect(ui->h, &card, FALSE); }
@@ -21,9 +21,9 @@ struct NotesPanel {
   int w = std::min(510, W0 - 64), inner = w - Side * 2 - 8, y = 6; lines.clear();
   auto text = [&](const Str& t, int x, int size, bool bold, COLORREF c, int gap) { int h = Height(t, inner - x, size, bold); lines.push_back({y, h, x, -1, -1, t, size, bold, c}); y += h + gap; };
   for (size_t i = 0; i < list.size(); i++) {
-   auto& v = list[i]; if (history) { lines.push_back({y, 44, 0, -2, (int)i, "Version " + v.name, 15, true, Text}); y += 50; if (!wide[i]) continue; y += 4; } else if (list.size() > 1) { if (i) y += 6; text("Version " + v.name, 0, 17, true, Text, 12); }
+   auto& v = list[i]; if (history) { lines.push_back({y, 44, 0, -2, (int)i, T("notes.version", {v.name}), 15, true, Text}); y += 50; if (!wide[i]) continue; y += 4; } else if (list.size() > 1) { if (i) y += 6; text(T("notes.version", {v.name}), 0, 17, true, Text, 12); }
    for (size_t k = 0; k < v.notes.size(); k++) {
-    auto& n = v.notes[k]; if (!k || v.notes[k - 1].kind != n.kind) { if (k) y += 4; lines.push_back({y, 28, 0, n.kind, -1, NoteKinds()[n.kind], 14, true, Tint(n.kind)}); y += 36; }
+    auto& n = v.notes[k]; if (!k || v.notes[k - 1].kind != n.kind) { if (k) y += 4; lines.push_back({y, 28, 0, n.kind, -1, T(("notes.kind" + std::to_string(n.kind)).c_str()), 14, true, Tint(n.kind)}); y += 36; }
     text(n.title, 38, 14, true, Text, 2); text(n.text, 38, 13, false, Muted, 12);
    }
    y += 4;
@@ -35,8 +35,8 @@ struct NotesPanel {
  void Place() {
   std::vector<Item>& t = ui->top; t.clear(); int y = card.bottom - 50;
   if (history) for (auto& l : lines) if (l.kind == -2) { RECT r = Rc(view.left - 8, view.top + l.y - (int)scroll, view.right - view.left + 8, l.h), x; if (!IntersectRect(&x, &r, &view)) SetRectEmpty(&x); x.left = IsRectEmpty(&x) ? 0 : r.left; t.push_back({Row, x, "", 0, Text, 0, IdRow + l.version}); }
-  if (!history) t.push_back(Btn(IdHistory, card.left + Side, y, 206, 34, "Historique des mises à jour", OnCard));
-  t.push_back(Btn(IdOk, card.right - Side - 140, y, 140, 34, history ? "Fermer" : "J'ai compris", Primary)); t.back().size = 14; t.push_back({Cross, Rc(card.right - 50, card.top + 20, 32, 32), "", 0, Text, 0, IdClose});
+  if (!history) t.push_back(Btn(IdHistory, card.left + Side, y, 206, 34, T("notes.history"), OnCard));
+  t.push_back(Btn(IdOk, card.right - Side - 140, y, 140, 34, history ? T("common.close") : T("notes.understood"), Primary)); t.back().size = 14; t.push_back({Cross, Rc(card.right - 50, card.top + 20, 32, 32), "", 0, Text, 0, IdClose});
  }
 
  // ---- dessin
@@ -44,15 +44,15 @@ struct NotesPanel {
   float k = Fade(); int dim = 256 - (int)(150 * k); GdiFlush(); for (int i = 0, n = c.w * c.h; i < n; i++) { DWORD p = c.px[i]; c.px[i] = ((p & 0xFF00FF) * dim >> 8 & 0xFF00FF) | ((p & 0xFF00) * dim >> 8 & 0xFF00); }
   int slide = (int)((1 - k) * 14); RECT r = card, x; OffsetRect(&r, 0, slide); if (!IntersectRect(&x, &r, &c.area)) return;
   std::vector<DWORD> under; int uw = x.right - x.left; if (k < 1) { under.resize(uw * (x.bottom - x.top)); for (int y = x.top; y < x.bottom; y++) memcpy(&under[(y - x.top) * uw], c.px + (y - c.area.top) * c.w + x.left - c.area.left, uw * 4); }
-  c.Round(r, 18, RGB(58, 58, 58)); InflateRect(&r, -1, -1); c.Round(r, 17, RGB(24, 24, 24)); int L = card.left + Side, T = card.top + slide;
-  if (ui->logo) c.Pixels(ui->logo, ui->logoSize, ui->logoSize, L, T + 16);
-  c.Write(history ? "Historique des mises à jour" : "Quoi de neuf", Rc(L + 58, T + 14, card.right - L - 116, 28), 20, true, Text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-  c.Write(history ? "Version installée : " + current : list.size() > 1 && since > 0 ? "SublyCount " + current + " · tout ce qui a changé depuis la " + Name(since) : "SublyCount " + current, Rc(L + 58, T + 42, card.right - L - 116, 20), 13, false, Muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+  c.Round(r, 18, RGB(58, 58, 58)); InflateRect(&r, -1, -1); c.Round(r, 17, RGB(24, 24, 24)); int L = card.left + Side, Y0 = card.top + slide;
+  if (ui->logo) c.Pixels(ui->logo, ui->logoSize, ui->logoSize, L, Y0 + 16);
+  c.Write(history ? T("notes.history") : T("notes.new"), Rc(L + 58, Y0 + 14, card.right - L - 116, 28), 20, true, Text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+  c.Write(history ? T("notes.installed", {current}) : list.size() > 1 && since > 0 ? T("notes.since", {current, Name(since)}) : "SublyCount " + current, Rc(L + 58, Y0 + 42, card.right - L - 116, 20), 13, false, Muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   c.Fill(Rc(card.left + 1, view.top + slide - 1, card.right - card.left - 2, 1), RGB(44, 44, 44)); c.Fill(Rc(card.left + 1, view.bottom + slide, card.right - card.left - 2, 1), RGB(44, 44, 44));
   RECT v = view; v.left -= 8; OffsetRect(&v, 0, slide); c.Clip(&v);
   for (auto& l : lines) {
    int y = view.top + slide + l.y - (int)scroll, X = view.left + l.x, W0 = view.right - X; if (y + l.h < v.top || y > v.bottom) continue;
-   if (l.kind == -2) { int id = IdRow + l.version; bool hot = ui->hot == id, foc = ui->keys && ui->focus == id; if (foc) c.Round(Rc(X - 8, y, W0 + 8, l.h), 12, Text); RECT b = Rc(X - 8, y, W0 + 8, l.h); InflateRect(&b, -2, -2); c.Round(b, 10, hot ? RGB(50, 50, 50) : RGB(36, 36, 36)); c.Write(l.text, Rc(X + 8, y, W0 - 50, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); if (list[l.version].name == current) c.Write("installée", Rc(X + 8, y, W0 - 52, l.h), 13, false, Green, DT_SINGLELINE | DT_VCENTER | DT_RIGHT); Chevron(c, view.right - 22, y + l.h / 2, wide[l.version]); }
+   if (l.kind == -2) { int id = IdRow + l.version; bool hot = ui->hot == id, foc = ui->keys && ui->focus == id; if (foc) c.Round(Rc(X - 8, y, W0 + 8, l.h), 12, Text); RECT b = Rc(X - 8, y, W0 + 8, l.h); InflateRect(&b, -2, -2); c.Round(b, 10, hot ? RGB(50, 50, 50) : RGB(36, 36, 36)); c.Write(l.text, Rc(X + 8, y, W0 - 50, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); if (list[l.version].name == current) c.Write(T("notes.installedTag"), Rc(X + 8, y, W0 - 52, l.h), 13, false, Green, DT_SINGLELINE | DT_VCENTER | DT_RIGHT); Chevron(c, view.right - 22, y + l.h / 2, wide[l.version]); }
    else if (l.kind >= 0) { c.Round(Rc(X, y, 28, 28), 9, Blend(l.color)); if (ui->icons) c.Mask(ui->icons + l.kind * 324, 18, X + 5, y + 5, l.color); c.Write(l.text, Rc(X + 38, y, W0 - 38, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); }
    else c.Write(l.text, Rc(X, y, W0, l.h), l.size, l.bold, l.color, DT_WORDBREAK);
   }
@@ -70,6 +70,8 @@ struct NotesPanel {
   list = std::move(v); if (list.empty()) return; history = all; wide.assign(list.size(), 0); wide[0] = 1; scroll = target = 0; dragging = false; ui->hot = ui->focus = ui->pressed = 0; ui->keys = false;
   if (!open || leaving) began = GetTickCount64(); open = true; leaving = false; ui->modal = true; Layout(); SetTimer(ui->h, timer, 15, nullptr); if (GetForegroundWindow() == ui->h) SetFocus(ui->h);
  }
+ // Autre langue : les mêmes versions, relues dans le fichier de cette langue.
+ void Reload() { if (!open || leaving) return; std::vector<NoteVersion> all = ReadNotes(ReadFile()), keep; for (auto& v : all) for (auto& o : list) if (o.number == v.number) { keep.push_back(v); break; } if (keep.size() == list.size()) list.swap(keep); Layout(); }
  void Hide() { if (!open || leaving) return; leaving = true; began = GetTickCount64(); SetTimer(ui->h, timer, 15, nullptr); }
  // Le minuteur ne tourne que pendant une ouverture, une fermeture ou un défilement.
  void Frame() {

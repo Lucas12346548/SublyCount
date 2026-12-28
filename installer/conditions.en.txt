@@ -1,0 +1,22 @@
+SublyCount is free and open source software, published under the MIT license. You may use it, copy it, change it and share it as long as you keep the license notice.
+
+What the app does
+SublyCount shows the number of subscribers that YouTube Studio displays in your browser, where you are already signed in, and the name of the latest public subscriber. It never asks for your Google password.
+
+Your data
+Everything stays on your PC. The app sends no statistics, no advertising and no information about you. Your settings are in your user folder. You can keep them or delete them when you uninstall.
+
+Internet
+The app reads the YouTube Studio page through your browser. If the search for updates is on, it also looks at the releases page on GitHub. It asks for your agreement before installing a new version.
+
+Your responsibility
+Use SublyCount with your own channels and follow the YouTube rules. The number shown depends on the YouTube Studio page. If YouTube changes this page, the counter may stop or be wrong.
+
+No warranty
+The software is provided as is, without warranty. Its authors are not liable for damages related to its use, within the limits allowed by law.
+
+Trademarks
+SublyCount is not affiliated with YouTube or Google. YouTube is a trademark of Google LLC.
+
+Components
+The installer uses Slint, Rust, zstd and the Noto Sans and Nunito fonts. Their licenses are in the project repository.

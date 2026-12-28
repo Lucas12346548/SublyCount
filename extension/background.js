@@ -10,14 +10,14 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
-const CODE = '2.20.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
+const CODE = '2.21.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
 let reconnectTimer = null;
 let appOnline = false;
 let lastAck = 0;
-let hostError = '';
+let hostError = '', lang = '';
 let tick = 0;
 let polling = false;
 const lastCount = {};      // dernier nombre accepté par chaîne
@@ -60,7 +60,7 @@ function connect() {
   port = p; hostError = '';
   p.onMessage.addListener(onHostMessage);
   p.onDisconnect.addListener(() => {
-    hostError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'Hôte arrêté';
+    hostError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'host_stopped';
     if (port === p) port = null;
     appOnline = false; embedRequests=[]; publishStatus(); schedule();
   });
@@ -100,6 +100,7 @@ async function onHostMessage(m) {
   if (m && m.type === 'wake') { hello(); return; } // le logiciel vient de démarrer
   if (!m || m.type !== 'ack') return;
   lastAck = Date.now();
+  if (/^[a-z]{2}$/.test(m.lang || '') && m.lang !== lang) { lang = m.lang; store({ lang }); } // langue choisie dans le logiciel
   embedRequests = Array.isArray(m.embeds) ? m.embeds.filter(e=>e&&/^UC[A-Za-z0-9_-]{20,30}$/.test(e.channel)&&/^[a-f0-9]{32}$/.test(e.token)&&(e.slot===0||e.slot===1)) : [];
   // Chaque lancement du logiciel a ses propres jetons : les délais de la session d'avant ne comptent plus.
   const session=embedRequests.map(e=>e.token).join();
@@ -257,7 +258,7 @@ async function ensureDocks(tabs){
    const present=tabs.some(t=>channelOf(t.url)===channel);
    // Page fermée : rouverte seulement si le logiciel a répondu depuis, donc s'il n'est pas en train de se fermer.
    if(!present&&(!known[channel]||(closedAt[channel]&&lastAck<closedAt[channel]+300)))return;
-   try{await ensureEmbedded(null,channel);}catch(e){hostError='Fenêtres : '+String(e.message||e);}
+   try{await ensureEmbedded(null,channel);}catch(e){hostError='windows: '+String(e.message||e);}
   }));
   // Onglets en double restés dans le navigateur : fermés seulement juste après l'intégration.
   const now=await dockedRecords(),used=new Set(Object.values(now).map(r=>r.tabId));
@@ -268,7 +269,7 @@ async function ensureDocks(tabs){
    if(!requests.length||!requests.every(e=>now[e.channel+':'+e.slot]))continue;
    try{await chrome.tabs.remove(tab.id);}catch{}
   }
- }catch(e){hostError='Fenêtres : '+String(e.message||e);}
+ }catch(e){hostError='windows: '+String(e.message||e);}
  finally{docking=false;}
 }
 
@@ -328,7 +329,7 @@ async function checkRecent(){
   if(out.error==='cadre'){if(record)await store({recentTab:VERSION});out=await readInTab(channel);}
   if(out.names){const old=recent[channel],next=pickRecent(old,out.names,Date.now());recent[channel]=next;if(next.name!==old?.name&&next.at)recentPlan[channel]=[];await store({recent});}
   else if(out.error!=='occupe')recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};
- }catch(e){hostError='Abonnés récents : '+String(e.message||e);recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};}
+ }catch(e){hostError='recent: '+String(e.message||e);recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};}
  finally{recentBusy=false;if(!recentPlan[channel].length)recentPlan[channel]=[Date.now()+1800000];}
 }
 
@@ -356,12 +357,12 @@ const dockingChecks=new Map();
 function scheduleEmbedding(tab,channel){
  if(dockingChecks.has(channel)||(view[channel]?.state==='ok'&&isMarked(tab.id,embedRequests.find(e=>e.channel===channel)?.token)))return;
  const task=(async()=>{
-  let status='Demande de fenêtre dédiée envoyée';
+  let status='stage.asked';
   try{
    await reportStudio(tab,status);
    await deadline(ensureEmbedded(tab,channel));
-   status=embedRequests.some(e=>e.channel===channel)?'Fenêtre dédiée préparée · rattachement Windows en attente':'Aucune demande de fenêtre reçue du logiciel';
-  }catch(e){status='Préparation fenêtre : '+String(e.message||e).slice(0,180);}
+   status=embedRequests.some(e=>e.channel===channel)?'stage.ready':'stage.none';
+  }catch(e){status='stage.error '+String(e.message||e).slice(0,180);}
   view[channel]={...view[channel],embedStatus:status};
   await reportStudio(tab,status);
  })().finally(()=>dockingChecks.delete(channel));
@@ -412,7 +413,7 @@ async function handleTab(tab, owned) {
   if (!loading && Object.values(await dockedRecords()).some(r=>r.tabId===tab.id) && !(await ensureLive(tab))) return;
   const out = await sample(tab);
   // Count delivery must never wait for window creation / HWND discovery.
-  const embedStatus=out?.r?.note||view[channel]?.embedStatus||'Lecture directe du compteur';
+  const embedStatus=out?.r?.note||view[channel]?.embedStatus||'stage.direct';
   if(isSubscriberPage(tab.url)||(out&&out.r&&out.r.ok))scheduleEmbedding(tab,channel);
   // Onglet géré par l'extension : page d'erreur (réseau pas encore prêt au démarrage du PC), page quittée ou
   // compteur absent -> retour automatique à la page du compteur, au plus une fois toutes les 30 s.
@@ -549,7 +550,7 @@ function queueLive(tab,owned=false){
  if(current){current.again=true;current.tab=tab;return;}
  const job={again:true,tab,owned};liveJobs.set(tab.id,job);
  job.promise=(async()=>{try{do{job.again=false;await handleTab(job.tab,job.owned);}while(job.again);await publishStatus();}
- catch(e){hostError='Lecture directe : '+String(e.message||e);}
+ catch(e){hostError='live: '+String(e.message||e);}
  finally{liveJobs.delete(tab.id);}})();
 }
 // ---------- Messages de la fenêtre de l'extension ----------

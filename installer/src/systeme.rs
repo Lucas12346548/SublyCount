@@ -203,7 +203,7 @@ pub fn creer_raccourci(ou: &Path, cible: &Path, icone: &Path) -> io::Result<()> 
             let r = (|| {
                 com((t.chemin)(p, large(cible).as_ptr()))?;
                 com((t.dossier)(p, large(cible.parent().unwrap()).as_ptr()))?;
-                com((t.description)(p, large("Tes abonnés en direct").as_ptr()))?;
+                com((t.description)(p, large(crate::langue::t("app.tagline")).as_ptr()))?;
                 com((t.icone)(p, large(icone).as_ptr(), 0))?;
                 let mut f: *mut c_void = null_mut();
                 com((t.query)(p, &IFICHIER, &mut f))?;

@@ -1,5 +1,5 @@
 // Relie les écrans Slint au moteur. Le travail tourne dans un thread à part, la fenêtre ne gèle jamais.
-use crate::{journal, moteur::{self, Echec, Existante, Lieux, Options}, systeme, Demande};
+use crate::{journal, langue::{self, avec, t}, moteur::{self, Echec, Existante, Lieux, Options}, systeme, Demande};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode, Weak};
 use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, rc::Rc, sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc}, time::{Duration, Instant}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, UI::{HiDpi::*, Input::KeyboardAndMouse::ReleaseCapture, WindowsAndMessaging::*}};
@@ -124,7 +124,7 @@ impl App {
     }
     fn controler_dossier(&self) {
         let (f, d) = (self.f(), self.dossier());
-        f.set_espace_libre(systeme::espace_libre(&d).map(moteur::taille_lisible).unwrap_or("inconnu".into()).into());
+        f.set_espace_libre(systeme::espace_libre(&d).map(moteur::taille_lisible).unwrap_or(t("setup.unknown").into()).into());
         f.set_erreur_dossier(moteur::verifier_dossier(&d, false).err().unwrap_or_default().into());
     }
     fn quitter(&self, code: i32) {
@@ -136,7 +136,7 @@ impl App {
         self.action.set(a);
         if systeme::logiciel_ouvert() {
             let f = self.f();
-            f.set_ouvert_texte("Le logiciel doit être fermé pour continuer. Ses réglages sont enregistrés à la fermeture.".into());
+            f.set_ouvert_texte(t("setup.runningText").into());
             f.set_fermeture_en_cours(false);
             f.set_logiciel_ouvert(true);
             f.invoke_reprendre_clavier();
@@ -157,7 +157,7 @@ impl App {
                 moi.travailler();
             } else if debut.elapsed().as_secs() >= secondes {
                 moi.attente.stop();
-                f.set_ouvert_texte("SublyCount ne s'est pas fermé. Ferme-le toi-même, aussi près de l'horloge, puis clique sur Fermer et continuer.".into());
+                f.set_ouvert_texte(t("setup.runningStill").into());
                 f.set_fermeture_en_cours(false);
                 f.set_logiciel_ouvert(true);
             }
@@ -171,9 +171,9 @@ impl App {
             _ => Options { dossier: self.dossier(), bureau: f.get_bureau(), menu: f.get_menu(), demarrage: f.get_avec_windows() },
         };
         self.annuler.store(false, SeqCst);
-        f.set_action_haut(match a { Action::Installer => "Installation de", Action::MettreAJour => "Mise à jour de", Action::Reparer => "Réparation de", Action::Desinstaller => "Désinstallation de" }.into());
+        f.set_action_haut(match a { Action::Installer => t("setup.titleInstalling"), Action::MettreAJour => t("setup.titleUpdate"), Action::Reparer => t("setup.titleRepair"), Action::Desinstaller => t("setup.titleUninstall") }.into());
         f.set_progression(0.0);
-        f.set_etape("Préparation".into());
+        f.set_etape(t("setup.step.prepare").into());
         f.set_arret_demande(false);
         f.set_ecran(Ecran::Installation);
         f.invoke_reprendre_clavier();
@@ -202,17 +202,17 @@ impl App {
 
     fn termine(&self, resultat: i32) {
         let (f, a) = (self.f(), self.action.get());
-        let nom = match a { Action::Installer => "Installation", Action::MettreAJour => "Mise à jour", Action::Reparer => "Réparation", Action::Desinstaller => "Désinstallation" };
+        let nom = match a { Action::Installer => t("setup.nameInstall"), Action::MettreAJour => t("setup.nameUpdate"), Action::Reparer => t("setup.nameRepair"), Action::Desinstaller => t("setup.nameUninstall") };
         if resultat == 0 {
             self.fini.set(true);
             f.set_fin_haut(nom.into());
             f.set_fin_lancable(a != Action::Desinstaller);
             f.set_fin_texte(match a {
-                Action::Installer => "SublyCount est prêt sur ton PC.".to_string(),
-                Action::MettreAJour => format!("Tu as maintenant la version {}. Tes réglages sont gardés.", moteur::VERSION),
-                Action::Reparer => "Tous les fichiers ont été remis en place. Tes réglages sont gardés.".into(),
-                Action::Desinstaller if f.get_garder_reglages() => "SublyCount a été retiré. Tes réglages sont gardés.".into(),
-                Action::Desinstaller => "SublyCount et ses réglages ont été retirés.".into(),
+                Action::Installer => t("setup.doneInstall").to_string(),
+                Action::MettreAJour => avec("setup.doneUpdate", &[&moteur::VERSION]),
+                Action::Reparer => t("setup.doneRepair").into(),
+                Action::Desinstaller if f.get_garder_reglages() => t("setup.doneUninstallKept").into(),
+                Action::Desinstaller => t("setup.doneUninstall").into(),
             }.into());
             if self.auto {
                 self.lancer_logiciel();
@@ -221,11 +221,11 @@ impl App {
             f.set_ecran(Ecran::Fin);
         } else {
             f.set_erreur_haut(nom.into());
-            f.set_erreur_bas(if resultat == 1 { "annulée" } else { "interrompue" }.into());
+            f.set_erreur_bas(if resultat == 1 { t("setup.cancelled") } else { t("setup.interrupted") }.into());
             if resultat == 1 {
-                f.set_erreur_texte("Tout est comme avant sur ton PC.".into());
+                f.set_erreur_texte(t("setup.asBefore").into());
             } else {
-                f.set_erreur_texte(format!("{} Tout a été remis comme avant.", f.get_erreur_texte()).into());
+                f.set_erreur_texte(avec("setup.errorBack", &[&f.get_erreur_texte()]).into());
             }
             f.set_ecran(Ecran::Erreur);
         }
@@ -235,8 +235,8 @@ impl App {
     fn lancer_logiciel(&self) {
         let d = match (&self.existante, self.action.get()) { (Some(e), Action::MettreAJour | Action::Reparer) => e.dossier.clone(), _ => self.dossier() };
         if let Err(e) = std::process::Command::new(d.join("SublyCount.exe")).current_dir(&d).spawn() {
-            journal::ecrire(&format!("Lancement impossible : {e}"));
-            systeme::message("SublyCount est installé, mais Windows n'a pas pu le lancer. Ouvre-le depuis le menu Démarrer.");
+            journal::ecrire(&avec("setup.log.launchFailed", &[&e]));
+            systeme::message(t("setup.error.launch"));
         }
     }
 
@@ -268,7 +268,7 @@ impl App {
 
     fn annuler(&self) {
         if self.f().get_ecran() == Ecran::Installation {
-            journal::ecrire("Annulation demandée");
+            journal::ecrire(t("setup.log.cancelAsked"));
             self.annuler.store(true, SeqCst);
             self.f().set_arret_demande(true);
         } else {
@@ -284,19 +284,22 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
     let f = match Fenetre::new() {
         Ok(f) => f,
         Err(e) => {
-            journal::ecrire(&format!("Fenêtre impossible : {e}"));
-            systeme::message("L'installateur ne peut pas afficher sa fenêtre. Essaie l'installation silencieuse avec /S.");
+            journal::ecrire(&avec("setup.log.windowFailed", &[&e]));
+            systeme::message(t("setup.error.window"));
             return 1;
         }
     };
     let existante = moteur::existante(&l);
     if d.desinstaller && existante.is_none() && d.depuis.is_none() {
-        systeme::message("SublyCount n'est pas installé sur ce PC.");
+        systeme::message(t("setup.error.notInstalled"));
         return 1;
     }
+    let textes = f.global::<Textes>();
+    textes.on_t(|_, cle, a, b| avec(&cle, &[&a, &b]).into());
+    textes.set_langue(langue::rang() as i32 + 1); // tout est relu avec les vrais textes
     f.set_version(moteur::VERSION.into());
     f.set_maj_auto(env!("SUBLYCOUNT_MAJ") == "1");
-    f.set_conditions(include_str!("../conditions.txt").trim().into());
+    f.set_conditions(langue::conditions().into());
     f.set_espace_requis(moteur::taille_lisible(moteur::espace_requis()).into());
     f.set_dossier(d.dossier.clone().unwrap_or(l.dossier_defaut()).display().to_string().into());
     if let Some(e) = &existante {
@@ -304,14 +307,14 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
         f.set_version_installee(e.version.as_str().into());
         f.set_maj_possible(ordre.is_lt());
         f.set_reparer_possible(ordre.is_eq());
-        f.set_maj_detail(if ordre.is_lt() { format!("Passe à la version {}.", moteur::VERSION) } else if ordre.is_eq() { "Tu as déjà cette version.".into() } else { format!("Ta version est plus récente que la {}.", moteur::VERSION) }.into());
-        f.set_reparer_detail(if ordre.is_eq() { "Remet les fichiers et les raccourcis en place." } else if ordre.is_lt() { "La mise à jour remplace déjà tous les fichiers." } else { "Utilise l'installateur de ta version." }.into());
+        f.set_maj_detail(if ordre.is_lt() { avec("setup.toVersion", &[&moteur::VERSION]) } else if ordre.is_eq() { t("setup.sameVersion").into() } else { avec("setup.newerVersion", &[&moteur::VERSION]) }.into());
+        f.set_reparer_detail(if ordre.is_eq() { t("setup.repairText") } else if ordre.is_lt() { t("setup.repairUpdate") } else { t("setup.repairOther") }.into());
         f.set_ecran(Ecran::Maintenance);
     }
     if d.desinstaller || d.modifier {
-        f.set_titre_barre(if d.desinstaller { "Désinstallation de SublyCount" } else { "Modification de SublyCount" }.into());
+        f.set_titre_barre(if d.desinstaller { t("setup.windowUninstall") } else { t("setup.windowModify") }.into());
     } else {
-        f.set_titre_barre(concat!("Installation de SublyCount ", env!("SUBLYCOUNT_VERSION")).into());
+        f.set_titre_barre(avec("setup.windowVersion", &[&moteur::VERSION]).into());
     }
     if d.desinstaller {
         f.set_ecran(Ecran::Desinstallation);
@@ -338,7 +341,7 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
         let mut depart = a.dossier();
         while !depart.is_dir() && depart.pop() {}
         let f = a.f();
-        if let Some(p) = rfd::FileDialog::new().set_title("Où installer SublyCount ?").set_directory(&depart).set_parent(&f.window().window_handle()).pick_folder() {
+        if let Some(p) = rfd::FileDialog::new().set_title(t("setup.where")).set_directory(&depart).set_parent(&f.window().window_handle()).pick_folder() {
             // Un sous-dossier dédié évite de mélanger les fichiers avec les tiens.
             let p: PathBuf = if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("SublyCount")) { p } else { Path::new(&p).join("SublyCount") };
             f.set_dossier(p.display().to_string().into());
@@ -366,7 +369,7 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
 
     centrer(&f);
     if let Err(e) = f.show() {
-        journal::ecrire(&format!("Fenêtre impossible : {e}"));
+        journal::ecrire(&avec("setup.log.windowFailed", &[&e]));
         return 1;
     }
     let (forme, taille, faible) = (Timer::default(), Rc::new(Cell::new((0, 0))), f.as_weak());
@@ -381,7 +384,7 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
                 poser_logos(&f, e);
             }
             if let Some(d) = signale.borrow_mut().take() {
-                journal::ecrire(&format!("Fenêtre affichée en {} ms", d.elapsed().as_millis()));
+                journal::ecrire(&avec("setup.log.window", &[&d.elapsed().as_millis()]));
                 unsafe { SetForegroundWindow(h) };
             }
         }
@@ -389,8 +392,8 @@ pub fn lancer(l: Lieux, d: Demande) -> i32 {
     f.invoke_reprendre_clavier();
     if auto {
         app.action.set(Action::MettreAJour);
-        f.set_action_haut("Mise à jour de".into());
-        f.set_etape("Fermeture de SublyCount".into());
+        f.set_action_haut(t("setup.titleUpdate").into());
+        f.set_etape(t("setup.step.closing").into());
         f.set_ecran(Ecran::Installation);
         app.attendre_fermeture(20);
     }

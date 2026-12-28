@@ -4,9 +4,11 @@
 mod charge;
 mod interface;
 mod journal;
+mod langue;
 mod moteur;
 mod systeme;
 
+use langue::{avec, t};
 use moteur::{Echec, Lieux};
 use std::{path::{Path, PathBuf}, process::exit, sync::atomic::AtomicBool};
 
@@ -68,9 +70,9 @@ fn deplacer_si_installe(d: &Demande) {
             exit(0);
         }
         Err(e) => {
-            journal::ecrire(&format!("Copie temporaire impossible : {e}"));
+            journal::ecrire(&avec("setup.log.tempFailed", &[&e]));
             if !d.silencieux {
-                systeme::message("Windows refuse de préparer l'opération dans le dossier temporaire. Libère de la place, puis réessaie.");
+                systeme::message(t("setup.error.temp"));
             }
             exit(1);
         }
@@ -80,7 +82,7 @@ fn deplacer_si_installe(d: &Demande) {
 fn silencieux(l: &Lieux, d: &Demande) -> i32 {
     let non = AtomicBool::new(false);
     if systeme::logiciel_ouvert() {
-        journal::ecrire("SublyCount est ouvert, rien n'a été fait");
+        journal::ecrire(t("setup.log.running"));
         return 2;
     }
     let existante = moteur::existante(l);
@@ -88,7 +90,7 @@ fn silencieux(l: &Lieux, d: &Demande) -> i32 {
         match d.depuis.clone().or(existante.map(|e| e.dossier)) {
             Some(p) => moteur::desinstaller(l, &p, !d.purge, &non, &|_, _| {}),
             None => {
-                journal::ecrire("SublyCount n'est pas installé");
+                journal::ecrire(t("setup.error.notInstalled"));
                 return 1;
             }
         }
@@ -96,11 +98,11 @@ fn silencieux(l: &Lieux, d: &Demande) -> i32 {
         let mut o = moteur::Options { dossier: d.dossier.clone().unwrap_or(l.dossier_defaut()), bureau: true, menu: true, demarrage: false };
         if let Some(e) = &existante {
             if moteur::comparer(&e.version, moteur::VERSION).is_gt() {
-                journal::ecrire("Une version plus récente est déjà installée");
+                journal::ecrire(t("setup.log.newer"));
                 return 1;
             }
             if d.dossier.as_deref().is_some_and(|p| !meme_dossier(p, &e.dossier)) {
-                journal::ecrire("SublyCount est déjà installé dans un autre dossier. Désinstalle-le d'abord.");
+                journal::ecrire(t("setup.log.elsewhere"));
                 return 1;
             }
             o = moteur::options_existantes(l, e);
@@ -127,21 +129,23 @@ pub fn meme_dossier(a: &Path, b: &Path) -> bool {
 
 fn main() {
     journal::ouvrir();
+    let lieux = Lieux::reels();
+    langue::choisir(lieux.as_ref().map(|l| l.donnees.as_path()));
     let d = lire_demande(std::env::args().skip(1));
-    journal::ecrire(&format!("Installateur {} démarré, build Windows {}", moteur::VERSION, systeme::build_windows()));
+    journal::ecrire(&avec("setup.log.start", &[&moteur::VERSION, &systeme::build_windows(), &langue::LANGUES[langue::rang()]]));
     deplacer_si_installe(&d);
     if !systeme::verrou_unique() {
-        journal::ecrire("Un autre installateur est déjà ouvert");
+        journal::ecrire(t("setup.log.twice"));
         if !d.silencieux {
-            systeme::message("L'installation de SublyCount est déjà ouverte dans une autre fenêtre.");
+            systeme::message(t("setup.error.twice"));
         }
         exit(1);
     }
-    let Some(l) = Lieux::reels() else {
-        journal::ecrire("Dossiers utilisateur introuvables");
+    let Some(l) = lieux else {
+        journal::ecrire(t("setup.log.noProfile"));
         exit(1);
     };
     let code = if d.silencieux { silencieux(&l, &d) } else { interface::lancer(l, d) };
-    journal::ecrire(&format!("Fin, code {code}"));
+    journal::ecrire(&avec("setup.log.end", &[&code]));
     exit(code);
 }

@@ -19,6 +19,8 @@ inline SYSTEMTIME LocalOf(i64 ms) { i64 v = ms * 10000 + 116444736000000000LL; F
 inline Str Clock(i64 ms, bool seconds) { SYSTEMTIME t = LocalOf(ms); char b[16]; if (seconds) snprintf(b, sizeof b, "%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond); else snprintf(b, sizeof b, "%02d:%02d", t.wHour, t.wMinute); return b; }
 inline Str Today() { SYSTEMTIME t; GetLocalTime(&t); char b[40]; snprintf(b, sizeof b, "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); return b; }
 
+inline Str ResourceText(int id) { HMODULE me = GetModuleHandleW(nullptr); HRSRC r = FindResourceW(me, MAKEINTRESOURCEW(id), (LPCWSTR)RT_RCDATA); return r ? Str((const char*)LockResource(LoadResource(me, r)), SizeofResource(me, r)) : Str(); }
+
 // ---------------------------------------------------------------- fichiers
 inline bool Exists(const Wide& p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 inline bool IsFolder(const Wide& p) { DWORD a = GetFileAttributesW(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
@@ -59,16 +61,18 @@ inline Str RandomHex(int bytes) { static const char* h = "0123456789abcdef"; BYT
 inline Str LocalKey() { Wide f = P().data + L"\\liaison-locale.txt"; Str k; if (ReadFileText(f, k)) { while (!k.empty() && (unsigned char)k.back() <= 32) k.pop_back(); if (HexText(k, 64)) return k; } k = RandomHex(32); WriteFileText(f, k); return k; }
 
 // ---------------------------------------------------------------- extension et relais
-inline void SyncExtension(const Wide& data) {
- Wide from = P().base + L"\\Extension-Chrome-Brave", to = data + L"\\Extension"; if (!IsFolder(from)) return; MakeFolder(to);
+// Les sous-dossiers d'abord : la fiche de l'extension ne doit jamais citer un texte pas encore copié.
+inline void SyncFolder(const Wide& from, const Wide& to) {
+ MakeFolder(to); Each(from, [&](const WIN32_FIND_DATAW& d) { if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) SyncFolder(from + L"\\" + d.cFileName, to + L"\\" + d.cFileName); });
  Each(from, [&](const WIN32_FIND_DATAW& d) {
   if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return; Wide n = d.cFileName; if (n.size() > 4 && n.substr(n.size() - 4) == L".txt") return;
   Str a, b; if (!ReadFileText(from + L"\\" + n, a)) return; if (ReadFileText(to + L"\\" + n, b) && a == b) return; CopyFileW((from + L"\\" + n).c_str(), (to + L"\\" + n).c_str(), FALSE);
  });
 }
+inline void SyncExtension(const Wide& data) { Wide from = P().base + L"\\Extension-Chrome-Brave"; if (IsFolder(from)) SyncFolder(from, data + L"\\Extension"); }
 inline bool RegisterHost(const char* name) {
  Wide host = P().base + L"\\sublycount-host.exe"; if (!Exists(host)) return false;
- Json j; j["name"] = Json::Text(name); j["description"] = Json::Text("SublyCount, liaison locale avec l'extension"); j["path"] = Json::Text(U(host)); j["type"] = Json::Text("stdio");
+ Json j; j["name"] = Json::Text(name); j["description"] = Json::Text("SublyCount"); j["path"] = Json::Text(U(host)); j["type"] = Json::Text("stdio");
  Json& ids = j["allowed_origins"]; ids.type = Json::Array; ids.a.push_back(Json::Text("chrome-extension://pnbfjiolghionpgbbeojblbpdejcbchn/"));
  Str extra; if (ReadFileText(P().data + L"\\extension-ids.txt", extra)) { extra += '\n'; Str line; for (char c : extra) { if ((unsigned char)c > 32) { line += c; continue; } if (ExtensionOrigin("chrome-extension://" + line)) ids.a.push_back(Json::Text("chrome-extension://" + line + "/")); line.clear(); } }
  Wide file = P().data + L"\\native\\" + W(name) + L".json"; MakeFolder(P().data + L"\\native"); if (!SaveJson(file, j)) return false;
@@ -97,7 +101,7 @@ inline void ReadProfiles(const char* label, const Wide& exe, const Wide& root, s
   if (m) CloseHandle(m);
   CloseHandle(f);
  }
- if (out.size() == before && IsFolder(root + L"\\Default")) out.push_back({label, exe, "Default", "Profil principal"});
+ if (out.size() == before && IsFolder(root + L"\\Default")) out.push_back({label, exe, "Default", T("connect.mainProfile")});
 }
 struct Browser { const char *name, *key; const wchar_t *exe, *path, *root; bool roaming; };
 // key : mot présent dans le nom de la clé du registre où Windows liste les navigateurs installés.
@@ -125,9 +129,9 @@ inline std::vector<Profile> FindProfiles(bool all = false) {
  std::vector<Profile> out; wchar_t v[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"APPDATA", v, MAX_PATH); Wide roaming(v, n < MAX_PATH ? n : 0);
  for (auto& b : Browsers()) {
   if (!*b.root && !all) continue;
-  Wide exe = FindBrowser(b); if (exe.empty()) continue; if (!*b.root) { out.push_back({b.name, exe, "", "pas compatible"}); continue; }
+  Wide exe = FindBrowser(b); if (exe.empty()) continue; if (!*b.root) { out.push_back({b.name, exe, "", T("connect.notCompatible")}); continue; }
   size_t before = out.size(); Wide root = (b.roaming ? roaming : P().local) + L"\\" + b.root; ReadProfiles(b.name, exe, root, out);
-  if (out.size() == before && b.roaming && IsFolder(root)) out.push_back({b.name, exe, "", "Profil principal"}); // Opera range parfois son profil sans sous-dossier
+  if (out.size() == before && b.roaming && IsFolder(root)) out.push_back({b.name, exe, "", T("connect.mainProfile")}); // Opera range parfois son profil sans sous-dossier
  }
  return out;
 }

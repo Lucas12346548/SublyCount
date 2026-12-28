@@ -4,13 +4,19 @@
 1 ICON "sublycount.ico"
 #ifdef MAIN
 2 RCDATA "logo44.bin"
-3 RCDATA "../../CHANGEMENTS.md"
+// Textes : 10 et plus. Notes de version : 20 et plus. Même ordre que Languages() dans langues.h.
+10 RCDATA "../../langues/fr.json"
+11 RCDATA "../../langues/en.json"
+12 RCDATA "../../langues/es.json"
+20 RCDATA "../../CHANGEMENTS.md"
+21 RCDATA "../../langues/changements.en.md"
+22 RCDATA "../../langues/changements.es.md"
 4 RCDATA "notes.bin"
 1 RT_MANIFEST "app.manifest"
 #define DESC L"SublyCount"
 #define FILE L"SublyCount.exe"
 #else
-#define DESC L"SublyCount, liaison avec le navigateur"
+#define DESC L"SublyCount Host"
 #define FILE L"sublycount-host.exe"
 #endif
 1 VERSIONINFO

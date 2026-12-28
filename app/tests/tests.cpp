@@ -3,7 +3,9 @@ static int n; static void Check(bool ok, const char* w) { n++; if (!ok) { printf
 static SourceFilter f; static DayCount d; static i64 t = 1700000000000; static Str C = "UC" + Str(22, 'a'), D = "UC" + Str(22, 'b'); static Str day = "2026-12-23";
 static void Read(i64 v, bool hidden, int ms) { t += ms; if (f.Accept(v, hidden, t)) d.Feed(C, v, t, day); }
 static void Fresh() { f.Reset(); d = DayCount(); } static void One(i64 v, int s) { while (s--) Read(v, false, 1000); } static void Two(i64 a, i64 b, bool h, int s) { while (s--) { Read(a, false, 900); Read(b, h, 100); } }
+static Str Read(const Str& f) { Str t; if (FILE* x = fopen(f.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, x)) > 0) t.append(b, n); fclose(x); } return t; }
 int main() {
+ AllTexts().read = [](int i) { return Read(Str("langues/") + Languages()[i].code + ".json"); }; Check(AllTexts().Use(0), "langues/fr.json lu");
  Json j; Check(ParseJson("\xEF\xBB\xBF{\"a\":[1,-2.5e3,true,null,\"\\u00e9\\ud83d\\ude00\\n\"],\"d\":\"\\/Date(1798031415667)\\/\"}", j), "json"); Check(j.GetDate("d") == 1798031415667 && j.Find("a")->a[4].s == "é😀\n", "json valeurs"); Json k; Check(ParseJson(j.ToText(), k) && k.ToText() == j.ToText() && j.ToText().find("\\/Date(1798031415667)\\/") != Str::npos, "json aller retour");
  for (auto bad : {"", "{", "{\"a\"}", "[1,]", "{\"a\":1}x", "\"\\ud800\"", "nul", "[\"\n\"]"}) Check(!ParseJson(bad, j), bad); Check(!ParseJson(Str(5000, '['), j), "profondeur");
  Check(ChannelIn("https://studio.youtube.com/channel/" + C + "/analytics") == C && ChannelIn(C) == C && ChannelIn(C + "x").empty() && ChannelIn("bonjour").empty(), "identifiant"); Check(SubscriberPage(UrlFor(C), C) && !SubscriberPage(UrlFor(C), D) && !StudioUrl("https://studio.youtube.com.evil.fr/") && !StudioUrl("http://studio.youtube.com/"), "adresses");
@@ -24,7 +26,7 @@ int main() {
   Check(NoteNumber("1.40") == 1040000 && NoteNumber("1.9.0") < NoteNumber("1.10.0") && NoteNumber("") < 0 && NoteNumber("1.") < 0 && NoteNumber("1.2.3.4") < 0 && NoteNumber("a.b") < 0, "numéros de version");
   Check(UnseenNotes(v, 1010000, 1010000).empty() && UnseenNotes(v, 1002000, 1010000).size() == 1 && UnseenNotes(v, 1000000, 1010000).size() == 2 && UnseenNotes(v, -1, 1010000).size() == 1 && UnseenNotes(v, 1002000, 1009000).empty() && UnseenNotes(v, 1020000, 1010000).empty(), "seulement les versions jamais présentées");
   for (auto bad : {"## Version x\n", "## Version 1.0.0\n### Divers\n", "## Version 1.0.0\n### Interface\n- sans explication\n", "## Version 1.0.0\n- Titre : hors catégorie\n"}) { wrong.clear(); ReadNotes(bad, &wrong); Check(!wrong.empty(), "format refusé"); }
-  auto read = [](const char* f) { Str t; if (FILE* x = fopen(f, "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, x)) > 0) t.append(b, n); fclose(x); } return t; }; wrong.clear(); auto all = ReadNotes(read("CHANGEMENTS.md"), &wrong); Str now = read("VERSION"); while (!now.empty() && (unsigned char)now.back() <= 32) now.pop_back();
+wrong.clear(); auto all = ReadNotes(Read("CHANGEMENTS.md"), &wrong); Str now = Read("VERSION"); while (!now.empty() && (unsigned char)now.back() <= 32) now.pop_back();
   for (auto& l : wrong) printf("CHANGEMENTS.md, ligne à corriger : %s\n", l.c_str()); Check(wrong.empty(), "format de CHANGEMENTS.md"); Check(!all.empty() && all[0].name == now, "CHANGEMENTS.md décrit la version du fichier VERSION");
   DayCount y; y.Feed(C, 100, 1, "2026-12-23"); y.Feed(C, 105, 2, "2026-12-23"); Check(y.ChangeOn("2026-12-23") == 5 && y.ChangeOn("2026-12-24") == 0, "chiffres de la veille pas affichés aujourd'hui");
  }
@@ -36,5 +38,15 @@ int main() {
   Str o = OverlayPage("1", "1.0.0"); Check(o.find("EventSource('/events')") != Str::npos && o.find("fetch(") == Str::npos, "page OBS sans demande répétée");
  }
  l.closing = true; r = l.Process("{\"type\":\"hello\",\"v\":\"2.20.0\"}", 5, store); Check(r.find("closing") != Str::npos && r.find("\"embeds\":[]") != Str::npos, "fermeture"); Check(l.Process("n'importe quoi", 5, store).find("closing") != Str::npos, "message invalide");
+ {
+  // Langues : détection, textes, nombres, notes traduites. Les fichiers eux-mêmes sont contrôlés par langues/controle.py.
+  Check(LanguageOfWindows(0x040C) == 0 && LanguageOfWindows(0x0C0C) == 0 && LanguageOfWindows(0x0409) == 1 && LanguageOfWindows(0x0809) == 1 && LanguageOfWindows(0x0C0A) == 2 && LanguageOfWindows(0x080A) == 2 && LanguageOfWindows(0x0407) == -1 && LanguageNamed("auto") == -1 && LanguageNamed("es") == 2, "langue de Windows");
+  Check(Filled("{0} et {1}, {2} {x} {", {"a{1}", "b"}) == "a{1} et b, {2} {x} {", "valeurs dans un texte");
+  AllTexts().Use(1); Check(T("menu.settings") == "Settings" && T("account.name", {"2"}) == "Account 2" && Grouped(3155) == "3,155" && Grouped(1234567) == "1,234,567" && Grouped(127) == "127", "anglais"); Check(Str(T("cle.absente")) == "cle.absente", "clé absente affichée telle quelle");
+  Link k; ParseJson(k.Process("{\"type\":\"hello\"}", 1, nullptr), j); Check(j.GetText("lang") == "en", "langue envoyée à l'extension");
+  AllTexts().Use(2); Check(T("menu.settings") == "Ajustes" && Grouped(3155) == "3155" && Grouped(12345) == "12.345" && Grouped(1234567) == "1.234.567", "espagnol");
+  auto fr = ReadNotes(Read("CHANGEMENTS.md")); for (Str c : {"en", "es"}) { std::vector<Str> wrong; auto v = ReadNotes(Read("langues/changements." + c + ".md"), &wrong); for (auto& w : wrong) printf("changements.%s.md : %s\n", c.c_str(), w.c_str()); bool same = wrong.empty() && v.size() == fr.size(); for (size_t i = 0; same && i < v.size(); i++) { same = v[i].number == fr[i].number && v[i].notes.size() == fr[i].notes.size(); for (size_t m = 0; same && m < v[i].notes.size(); m++) same = v[i].notes[m].kind == fr[i].notes[m].kind; if (!same) printf("%s : version %s différente\n", c.c_str(), fr[i].name.c_str()); } Check(same, "notes de version traduites"); }
+  for (int i = 0; i < 3; i++) { AllTexts().Use(i); for (int m = 0; m < 5; m++) Check(NoteKind(T(("notes.kind" + std::to_string(m)).c_str())) == m, "catégories des notes"); } AllTexts().Use(0); Check(Grouped(3155) == "3 155", "retour au français");
+ }
  printf("%d verifications reussies\n", n);
 }

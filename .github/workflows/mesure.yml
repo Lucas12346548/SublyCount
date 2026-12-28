@@ -1,4 +1,4 @@
-# Mesure la vitesse, la RAM et le CPU sur un vrai Windows. Vérifie aussi les fonctions, avec des captures. À la main, ou sur les branches vitesse et notes.
+# Mesure la vitesse, la RAM et le CPU sur un vrai Windows. Vérifie aussi les fonctions, avec des captures. À la main, ou sur les branches vitesse, notes et langues.
 name: Mesure
 on:
   workflow_dispatch:
@@ -7,8 +7,8 @@ on:
       apres: { description: Deuxième version publiée, default: 'v1.47.0' }
       minutes: { description: Durée du long essai de la deuxième, default: '30' }
   push:
-    branches: [vitesse, notes]
-    paths: ['.github/workflows/mesure.yml', 'essais/**', 'app/**']
+    branches: [vitesse, notes, langues]
+    paths: ['.github/workflows/mesure.yml', 'essais/**', 'app/**', 'langues/**', 'extension/**', 'installer/**']
 permissions:
   contents: read
 jobs:
@@ -74,6 +74,21 @@ jobs:
           pip install pillow
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
           python essais/fonctions.py $d
+      - name: Trois langues, chaque écran
+        if: always()
+        run: |
+          python langues/controle.py
+          if ($LASTEXITCODE) { throw 'langues' }
+          $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+          Copy-Item -Recurse $d essai; New-Item -ItemType Directory -Force app/build | Out-Null
+          $v = (Get-Content VERSION).Trim()
+          Set-Content app/build/version.h "#define APP_VERSION `"$v`"`n#define APP_NUMBERS $($v.Replace('.', ',')),0`n#define UPDATE_REPO `"`"`n#define UPDATE_KEY `"`"" -Encoding ascii
+          Push-Location app/src
+          windres -DMAIN -I. -I../build app.rc ../build/main.res.o
+          g++ -std=c++17 -Os -DCONTROLE_TEXTES -municode -mwindows -static -I../build -o ../../essai/SublyCount.exe main.cpp ../build/main.res.o -lws2_32 -lgdi32 -luser32 -lshell32 -ladvapi32 -lcomdlg32
+          if ($LASTEXITCODE) { throw 'compilation' }
+          Pop-Location
+          python essais/langues.py (Resolve-Path essai).Path
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: captures, path: captures }

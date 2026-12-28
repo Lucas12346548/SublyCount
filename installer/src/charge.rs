@@ -47,7 +47,7 @@ pub fn extraire_de(archive: &[u8], vers: &Path, suivre: &mut dyn FnMut(&str, u64
         let mut sortie = File::create(&p)?;
         let sha = copier(&mut flux, &mut sortie, f.taille, &mut |n| suivre(f.nom, n))?;
         if sha != f.sha {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{} est abîmé", f.nom)));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, crate::langue::avec("setup.log.damaged", &[&f.nom])));
         }
         sortie.sync_all()?;
     }

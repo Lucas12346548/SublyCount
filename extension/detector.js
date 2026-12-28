@@ -1,6 +1,6 @@
 // Détection du compteur d'abonnés en direct de YouTube Studio (lecture seule du texte affiché).
 // Retourne {ok:true,value:"2199"} ou {ok:false,reason:"..."}. Ne lit ni cookie, ni stockage, ni formulaire.
-globalThis.sublycountDetectorVersion='2.20.0';
+globalThis.sublycountDetectorVersion='2.21.0';
 globalThis.sublycountLocate=function(navigate=false){return (()=>{
  // Once identified unambiguously, read the actual DOM nodes independently of
  // their geometry. Never reuse the old number if nodes disappear or URL changes.
@@ -44,7 +44,7 @@ globalThis.sublycountLocate=function(navigate=false){return (()=>{
   if(value!==null&&Date.now()-anchor.at<60000){
    // Chiffres affichés différents du texte brut : noté pour le journal, sans aucun autre contenu de la page.
    const raw=String(anchor.box.textContent||'').replace(/\D/g,'');
-   return raw===value?{ok:true,value}:{ok:true,value,note:'Chiffres '+value+' lus à l\'écran, texte '+raw.slice(0,60)+' dans '+String(anchor.box.tagName).toLowerCase()};
+   return raw===value?{ok:true,value}:{ok:true,value,note:'digits|'+value+'|'+raw.slice(0,60)+'|'+String(anchor.box.tagName).toLowerCase()};
   }
  }
  if(anchor&&anchor.page===page&&!anchor.box&&anchor.nodes.every(n=>n.isConnected===true)){
@@ -56,7 +56,7 @@ globalThis.sublycountLocate=function(navigate=false){return (()=>{
  const all=[];function walk(root){for(const el of root.querySelectorAll('*')){all.push(el);if(el.shadowRoot)walk(el.shadowRoot)}}walk(document);
  const normalize=s=>String(s||'').replace(/[\u200b-\u200f\ufeff]/g,'').replace(/\s+/g,' ').trim();
  const text=normalize((document.body?document.body.innerText:'')+' '+all.filter(e=>e.shadowRoot).map(e=>e.shadowRoot.textContent).join(' '));
- const headingLive=/nombre d['’]abonn[ée]s (?:en temps r[ée]el|en direct)|live subscriber count|real[ -]?time subscriber count/i.test(text);
+ const headingLive=/nombre d['’]abonn[ée]s (?:en temps r[ée]el|en direct)|live subscriber count|real[ -]?time subscriber count|(?:n[úu]mero|recuento|contador|cantidad) de suscriptores (?:en directo|en vivo|en tiempo real)|suscriptores en (?:directo|vivo|tiempo real)/i.test(text);
  // La vue avancée « Abonnés » peut ne pas afficher le titre du compteur en direct.
  let subscriberView=false;
  try{
@@ -64,12 +64,12 @@ globalThis.sublycountLocate=function(navigate=false){return (()=>{
   const channel=url.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{20,30})\/analytics\/.*\/explore$/)?.[1];
   subscriberView=url.origin==='https://studio.youtube.com'&&Boolean(channel)&&url.searchParams.get('entity_type')==='CHANNEL'&&url.searchParams.get('entity_id')===channel&&url.searchParams.get('explore_type')==='SUBSCRIBERS';
  }catch{}
- const live=headingLive||(subscriberView&&/mise à jour en direct|updating live|updating in real time/i.test(text)&&/abonn[ée]s|subscribers/i.test(text));
+ const live=headingLive||(subscriberView&&/mise à jour en direct|updating live|updating in real time|actualiz\S+ en (?:directo|vivo|tiempo real)/i.test(text)&&/abonn[ée]s|subscribers|suscriptores/i.test(text));
  const W=innerWidth>0?innerWidth:1920; // fenêtre réduite ou onglet masqué : innerWidth peut valoir 0
  const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0'};
  if(!live){
   if(Boolean(navigate)){
-   const button=all.find(e=>visible(e)&&/^(voir le nombre en direct|see live count)$/i.test(normalize(e.innerText||e.textContent||''))&&(e.matches('button,a,[role=button]')||e.closest('button,a,[role=button]')));
+   const button=all.find(e=>visible(e)&&/^(voir le nombre en direct|see live count|ver (?:el )?(?:n[úu]mero|recuento) en (?:directo|vivo|tiempo real))$/i.test(normalize(e.innerText||e.textContent||''))&&(e.matches('button,a,[role=button]')||e.closest('button,a,[role=button]')));
    if(button){(button.closest('button,a,[role=button]')||button).click();return {ok:false,reason:'opening'};}
   }
   return {ok:false,reason:'open_live_counter'};
@@ -86,7 +86,7 @@ globalThis.sublycountLocate=function(navigate=false){return (()=>{
  const parent=e=>e.parentElement||(e.getRootNode&&e.getRootNode().host)||null;
  const contains=(a,b)=>{for(let e=b;e;e=parent(e)){if(e===a)return true;}return a.contains(b);};
  const complete=candidates.filter(c=>!candidates.some(p=>p!==c&&p.value.length>c.value.length&&contains(p.el,c.el)));
- const labels=all.filter(e=>visible(e)&&/^(abonn[ée]s|subscribers)$/i.test(normalize(e.innerText||e.textContent||''))).map(e=>e.getBoundingClientRect());
+ const labels=all.filter(e=>visible(e)&&/^(abonn[ée]s|subscribers|suscriptores)$/i.test(normalize(e.innerText||e.textContent||''))).map(e=>e.getBoundingClientRect());
  function labelDistance(c){
   let distance=Infinity;
   for(const r of labels){

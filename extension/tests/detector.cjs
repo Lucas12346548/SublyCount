@@ -24,3 +24,13 @@ node.font=4;node.getBoundingClientRect=()=>({left:0,top:-1000,right:1,bottom:-99
 node.isConnected=false;nodes=[];assert.equal(ctx.sublycountLocate().ok,false);
 node.isConnected=true;nodes=[node];ctx.location.href='https://studio.youtube.com/channel/test/dashboard';ctx.document.body.innerText='Tableau de bord';assert.equal(ctx.sublycountLocate().ok,false);
 console.log('4 DOM anchor / zoom / scroll / removal / navigation assertions passed');
+
+// Page Studio dans une autre langue : titre, libellé et séparateur changent, le nombre reste exact.
+{
+ const read=(title,name,number,href)=>{const ctx={location:{href:href||'https://studio.youtube.com/'},URL,document:{body:{innerText:title},querySelectorAll:()=>[element(number,400,400,200),element(name,440,500,120,16)]},innerWidth:1000,innerHeight:800,getComputedStyle:e=>({fontSize:String(e.font),display:'block',visibility:'visible',opacity:'1'})};vm.createContext(ctx);vm.runInContext(code,ctx);return ctx.sublycountLocate();};
+ assert.equal(read('Live subscriber count','Subscribers','12,345').value,'12345');
+ for(const t of ['Número de suscriptores en directo','Recuento de suscriptores en tiempo real','Suscriptores en vivo'])assert.equal(read(t,'Suscriptores','12.345').value,'12345');
+ const id='UC'+'a'.repeat(22),url='https://studio.youtube.com/channel/'+id+'/analytics/tab-overview/period-default/explore?entity_type=CHANNEL&entity_id='+id+'&explore_type=SUBSCRIBERS';
+ assert.equal(read('Suscriptores · Actualizándose en directo','Suscriptores','3140',url).value,'3140');assert.equal(read('Suscriptores · últimos 28 días','Suscriptores','3140',url).ok,false);
+ console.log('6 language assertions passed');
+}

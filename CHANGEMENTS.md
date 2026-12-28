@@ -5,8 +5,18 @@ Seul fichier à modifier pour les notes de version. Il sert au logiciel (fenêtr
 Une version : "## Version 1.2.3", la plus récente en haut.
 Cinq catégories, dans cet ordre : Nouveautés, Améliorations, Corrections de bugs, Performances, Interface. Une catégorie vide ne s'écrit pas.
 Une modification : "- Titre : explication".
+Chaque version est aussi écrite en anglais et en espagnol, dans langues/changements.en.md et langues/changements.es.md, avec les mêmes lignes dans le même ordre.
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
+
+## Version 1.49.0
+### Nouveautés
+- Trois langues : tout SublyCount existe en français, en anglais et en espagnol. L'installateur, l'extension, l'aide et les notes de version aussi.
+- Langue automatique : au premier lancement, SublyCount prend la langue de Windows. Si elle n'est pas disponible, il reste en français.
+- Réglage Langue : choisis ta langue à la main dans les réglages, ou suis celle de Windows. Le changement est immédiat, sans redémarrer.
+### Améliorations
+- Nombres : le séparateur des milliers suit la langue, dans le logiciel et dans OBS. Le nombre exact ne change pas.
+- YouTube Studio en espagnol : la lecture du compteur reconnaît aussi une page en espagnol.
 
 ## Version 1.48.0
 ### Nouveautés

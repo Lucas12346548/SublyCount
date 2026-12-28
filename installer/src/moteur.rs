@@ -1,5 +1,5 @@
 // Installation, mise à jour, réparation et désinstallation. Chaque changement est noté puis défait en cas d'échec ou d'annulation.
-use crate::{charge, journal, systeme};
+use crate::{charge, journal, langue::{avec, t as texte}, systeme};
 use std::{collections::BTreeSet, fs, io, path::{Component, Path, PathBuf}, sync::atomic::{AtomicBool, Ordering::SeqCst}};
 
 pub const VERSION: &str = env!("SUBLYCOUNT_VERSION");
@@ -21,19 +21,19 @@ impl From<io::Error> for Echec {
         if e.kind() == io::ErrorKind::Interrupted {
             return Echec::Annule;
         }
-        journal::ecrire(&format!("Erreur : {e}"));
+        journal::ecrire(&avec("setup.log.error", &[&e]));
         Echec::Erreur(expliquer(&e))
     }
 }
 
 fn expliquer(e: &io::Error) -> String {
     match e.raw_os_error() {
-        Some(5) => "Windows refuse l'écriture dans ce dossier. Choisis un autre dossier ou ferme le programme qui l'utilise.".into(),
-        Some(32 | 33) => "Un fichier de SublyCount est utilisé par un autre programme. Ferme ton navigateur, puis réessaie.".into(),
-        Some(39 | 112) => "Le disque est plein. Libère de la place, puis réessaie.".into(),
-        Some(3 | 21) => "Le dossier ou le disque choisi n'est pas accessible.".into(),
-        _ if e.kind() == io::ErrorKind::InvalidData || e.kind() == io::ErrorKind::UnexpectedEof => "L'installateur est abîmé. Télécharge-le à nouveau.".into(),
-        _ => "Windows a renvoyé une erreur. Le journal contient le détail.".into(),
+        Some(5) => texte("setup.error.denied").into(),
+        Some(32 | 33) => texte("setup.error.inUse").into(),
+        Some(39 | 112) => texte("setup.error.full").into(),
+        Some(3 | 21) => texte("setup.error.unreachable").into(),
+        _ if e.kind() == io::ErrorKind::InvalidData || e.kind() == io::ErrorKind::UnexpectedEof => texte("setup.error.damaged").into(),
+        _ => texte("setup.error.other").into(),
     }
 }
 
@@ -111,8 +111,8 @@ pub fn espace_requis() -> u64 {
 }
 
 pub fn taille_lisible(n: u64) -> String {
-    let (v, u) = if n >= 1 << 30 { (n as f64 / (1u64 << 30) as f64, "Go") } else { (n as f64 / (1u64 << 20) as f64, "Mo") };
-    format!("{v:.1} {u}").replace('.', ",")
+    let (v, u) = if n >= 1 << 30 { (n as f64 / (1u64 << 30) as f64, "setup.unit.gb") } else { (n as f64 / (1u64 << 20) as f64, "setup.unit.mb") };
+    avec(u, &[&format!("{v:.1}").replace('.', texte("setup.unit.decimal"))])
 }
 
 /// Contrôle le dossier sans rien y laisser.
@@ -120,42 +120,42 @@ pub fn verifier_dossier(d: &Path, deja_a_nous: bool) -> Result<(), String> {
     let s = d.to_string_lossy();
     let lettre = matches!(d.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_)));
     if s.trim().is_empty() {
-        return Err("Choisis un dossier.".into());
+        return Err(texte("setup.error.noFolder").into());
     }
     if !d.is_absolute() || !lettre || d.components().any(|c| matches!(c, Component::ParentDir)) || s[2..].contains(['<', '>', '"', '|', '?', '*', ':', '/']) {
-        return Err("Ce chemin n'est pas valable. Il commence par une lettre de disque, par exemple C:\\Jeux.".into());
+        return Err(texte("setup.error.badPath").into());
     }
     if d.components().filter(|c| matches!(c, Component::Normal(_))).count() == 0 {
-        return Err("Choisis un dossier, pas la racine du disque.".into());
+        return Err(texte("setup.error.root").into());
     }
     if s.encode_utf16().count() > 200 {
-        return Err("Ce chemin est trop long.".into());
+        return Err(texte("setup.error.long").into());
     }
     if let Ok(w) = std::env::var("SystemRoot") {
         if d.to_string_lossy().to_lowercase().starts_with(&w.to_lowercase()) {
-            return Err("N'installe pas dans le dossier de Windows.".into());
+            return Err(texte("setup.error.windowsFolder").into());
         }
     }
     let mut parent = d;
     while !parent.exists() {
-        parent = match parent.parent() { Some(p) => p, None => return Err("Ce disque n'existe pas.".into()) };
+        parent = match parent.parent() { Some(p) => p, None => return Err(texte("setup.error.noDisk").into()) };
     }
     if !parent.is_dir() {
-        return Err("Un fichier porte déjà ce nom.".into());
+        return Err(texte("setup.error.fileName").into());
     }
     let essai = parent.join(format!(".sublycount-essai-{}", std::process::id()));
     if fs::write(&essai, b"x").and_then(|_| fs::remove_file(&essai)).is_err() {
         let _ = fs::remove_file(&essai);
-        return Err("Tu n'as pas le droit d'écrire dans ce dossier. Choisis-en un autre.".into());
+        return Err(texte("setup.error.noRight").into());
     }
     match systeme::espace_libre(d) {
         Some(libre) if libre >= espace_requis() * if deja_a_nous { 2 } else { 1 } => {}
-        Some(_) => return Err("Il n'y a pas assez de place sur ce disque.".into()),
-        None => return Err("Windows ne donne pas l'espace libre de ce disque.".into()),
+        Some(_) => return Err(texte("setup.error.noRoom").into()),
+        None => return Err(texte("setup.error.noSize").into()),
     }
     if !deja_a_nous && !a_nous(d) {
         if let Some(f) = charge::FICHIERS.iter().find(|f| d.join(f.nom).exists()) {
-            return Err(format!("Ce dossier contient déjà un fichier « {} ». Choisis un dossier vide.", f.nom));
+            return Err(avec("setup.error.notEmpty", &[&f.nom]));
         }
     }
     Ok(())
@@ -248,7 +248,7 @@ impl Travail<'_> {
     }
     /// Défait tout, du dernier changement au premier.
     fn defaire(&mut self) {
-        journal::ecrire(&format!("Retour en arrière : {} changements", self.faits.len()));
+        journal::ecrire(&avec("setup.log.rollback", &[&self.faits.len()]));
         while let Some(r) = self.faits.pop() {
             let ok = match &r {
                 Retour::FichierCree(p) => sans_absence(patienter(|| fs::remove_file(p))),
@@ -261,7 +261,7 @@ impl Travail<'_> {
                 Retour::Valeur(c, nom, None) => systeme::effacer_valeur(c, nom),
             };
             if let Err(e) = ok {
-                journal::ecrire(&format!("Retour en arrière incomplet : {e}"));
+                journal::ecrire(&avec("setup.log.rollbackFailed", &[&e]));
             }
         }
     }
@@ -291,7 +291,7 @@ fn vider(d: &Path) -> io::Result<()> {
 fn reprendre(d: &Path) -> io::Result<()> {
     let ancien = d.join(ANCIEN);
     if ancien.is_dir() {
-        journal::ecrire("Installation coupée trouvée, anciens fichiers remis en place");
+        journal::ecrire(texte("setup.log.resumed"));
         let mut v = vec![];
         parcourir(&ancien, &mut v)?;
         for p in v {
@@ -324,7 +324,7 @@ fn jeter_anciens(d: &Path) {
             // À plat, pour que le logiciel sache finir le ménage.
             if patienter(|| fs::remove_file(p)).is_err() {
                 let _ = fs::rename(p, corbeille.join(format!("{i}.old")));
-                journal::ecrire("Un ancien fichier est encore utilisé, il sera effacé plus tard");
+                journal::ecrire(texte("setup.log.oldInUse"));
             }
         }
         let mut sous: Vec<_> = v.iter().flat_map(|p| p.ancestors().skip(1).take_while(|a| a.starts_with(&corbeille))).collect();
@@ -346,7 +346,7 @@ fn sous_dossiers(d: &Path, fichiers: &[String]) -> Vec<PathBuf> {
 
 // ---------------------------------------------------------------- installation
 pub fn installer(l: &Lieux, o: &Options, desinstalleur: &Path, annuler: &AtomicBool, progres: &dyn Fn(f32, &str)) -> Result<(), Echec> {
-    journal::ecrire(&format!("Installation de la version {VERSION} dans {}", o.dossier.display()));
+    journal::ecrire(&avec("setup.log.installing", &[&VERSION, &o.dossier.display()]));
     let mut t = Travail { faits: vec![], annuler, progres };
     let avant = lire_liste(&o.dossier).fichiers;
     let r = etapes_installation(l, o, desinstalleur, &mut t);
@@ -358,12 +358,12 @@ pub fn installer(l: &Lieux, o: &Options, desinstalleur: &Path, annuler: &AtomicB
                 let _ = fs::remove_dir(p); // seulement s'il est vide
             }
             systeme::rafraichir_icones();
-            progres(1.0, "Terminé");
-            journal::ecrire("Installation réussie");
+            progres(1.0, texte("setup.step.done"));
+            journal::ecrire(texte("setup.log.installed"));
         }
         Err(e) => {
             t.defaire();
-            journal::ecrire(match e { Echec::Annule => "Installation annulée", Echec::Erreur(_) => "Installation échouée" });
+            journal::ecrire(match e { Echec::Annule => texte("setup.log.installCancelled"), Echec::Erreur(_) => texte("setup.log.installFailed") });
         }
     }
     r
@@ -371,9 +371,9 @@ pub fn installer(l: &Lieux, o: &Options, desinstalleur: &Path, annuler: &AtomicB
 
 fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Travail) -> Result<(), Echec> {
     let d = &o.dossier;
-    (t.progres)(0.0, "Vérification du PC");
+    (t.progres)(0.0, texte("setup.step.check"));
     if systeme::build_windows() < 10240 {
-        return Err(Echec::Erreur("SublyCount demande Windows 10 ou Windows 11.".into()));
+        return Err(Echec::Erreur(texte("setup.error.windows").into()));
     }
     verifier_dossier(d, a_nous(d)).map_err(Echec::Erreur)?;
     if d.is_dir() {
@@ -398,7 +398,7 @@ fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Tra
     let (stop, dire) = (t.annuler, t.progres);
     let mut avancer = |nom: &str, n: u64| {
         fait += n;
-        dire(fait as f32 / total * 0.75, &format!("Copie de {}", nom.rsplit('\\').next().unwrap()));
+        dire(fait as f32 / total * 0.75, &avec("setup.step.copy", &[&nom.rsplit('\\').next().unwrap()]));
         if stop.load(SeqCst) { Err(io::Error::from(io::ErrorKind::Interrupted)) } else { Ok(()) }
     };
     charge::extraire(&nouveau, &mut avancer)?;
@@ -406,19 +406,19 @@ fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Tra
     let sha = charge::copier(&mut fs::File::open(desinstalleur)?, &mut fs::File::create(nouveau.join(DESINSTALLEUR))?, taille_exe, &mut |n| avancer(DESINSTALLEUR, n))?;
     noms.push((DESINSTALLEUR.into(), sha));
 
-    let mut texte = format!("SublyCount : liste des éléments installés. La désinstallation s'en sert, ne la modifie pas.\nversion={VERSION}\n");
+    let mut contenu = format!("{}\nversion={VERSION}\n", texte("setup.listHeader"));
     for (nom, sha) in &noms {
-        texte += &format!("fichier={} {nom}\n", charge::hexa(sha));
+        contenu += &format!("fichier={} {nom}\n", charge::hexa(sha));
     }
     for p in &crees {
-        texte += &format!("dossier={}\n", p.display());
+        contenu += &format!("dossier={}\n", p.display());
     }
     t.faits.push(Retour::FichierCree(nouveau.join(LISTE)));
-    fs::write(nouveau.join(LISTE), texte)?;
+    fs::write(nouveau.join(LISTE), contenu)?;
 
     // 2. Les anciens fichiers passent de côté, les nouveaux prennent leur place.
     t.point()?;
-    (t.progres)(0.78, "Mise en place des fichiers");
+    (t.progres)(0.78, texte("setup.step.place"));
     systeme::arreter_relais();
     let ancien = d.join(ANCIEN);
     t.creer_dossier(&ancien)?;
@@ -439,16 +439,16 @@ fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Tra
     // 3. Relecture sur le disque.
     for (i, (nom, sha)) in noms.iter().enumerate() {
         t.point()?;
-        (t.progres)(0.80 + 0.12 * i as f32 / noms.len() as f32, "Contrôle des fichiers");
+        (t.progres)(0.80 + 0.12 * i as f32 / noms.len() as f32, texte("setup.step.verify"));
         if charge::empreinte(&d.join(nom))? != *sha {
-            journal::ecrire(&format!("Contrôle SHA-256 faux : {nom}"));
-            return Err(Echec::Erreur("Un fichier copié ne correspond pas à l'original. Vérifie ton disque, puis réessaie.".into()));
+            journal::ecrire(&avec("setup.log.badHash", &[&nom]));
+            return Err(Echec::Erreur(texte("setup.error.badCopy").into()));
         }
     }
 
     // 4. Raccourcis et registre.
     t.point()?;
-    (t.progres)(0.93, "Création des raccourcis");
+    (t.progres)(0.93, texte("setup.step.shortcuts"));
     let (exe, icone) = (d.join("SublyCount.exe"), d.join("sublycount.ico"));
     for (voulu, lien) in [(o.bureau, l.lien_bureau()), (o.menu, l.lien_menu())] {
         t.garder_contenu(&lien)?;
@@ -460,7 +460,7 @@ fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Tra
         }
     }
     t.point()?;
-    (t.progres)(0.97, "Ajout à la liste des applications");
+    (t.progres)(0.97, texte("setup.step.register"));
     t.garder_valeur(&l.cle_demarrage, "sublycount");
     if o.demarrage {
         systeme::ecrire_texte(&l.cle_demarrage, "sublycount", &format!("\"{}\"", exe.display()))?;
@@ -493,19 +493,19 @@ fn etapes_installation(l: &Lieux, o: &Options, desinstalleur: &Path, t: &mut Tra
 
 // ---------------------------------------------------------------- désinstallation
 pub fn desinstaller(l: &Lieux, d: &Path, garder: bool, annuler: &AtomicBool, progres: &dyn Fn(f32, &str)) -> Result<(), Echec> {
-    journal::ecrire(&format!("Désinstallation de {}, réglages {}", d.display(), if garder { "gardés" } else { "effacés" }));
+    journal::ecrire(&avec(if garder { "setup.log.uninstallingKeep" } else { "setup.log.uninstallingPurge" }, &[&d.display()]));
     let mut t = Travail { faits: vec![], annuler, progres };
     let liste = lire_liste(d);
     if liste.fichiers.is_empty() {
-        return Err(Echec::Erreur("La liste des fichiers installés est introuvable. Relance l'installateur et choisis Réparer.".into()));
+        return Err(Echec::Erreur(texte("setup.error.noList").into()));
     }
     let r = etapes_desinstallation(l, d, &liste, &mut t);
     if r.is_err() {
         t.defaire();
-        journal::ecrire("Désinstallation arrêtée, tout est remis en place");
+        journal::ecrire(texte("setup.log.uninstallStopped"));
         return r;
     }
-    progres(0.85, "Nettoyage");
+    progres(0.85, texte("setup.step.clean"));
     jeter_anciens(d);
     if !garder {
         effacer_reglages(&l.donnees);
@@ -519,13 +519,13 @@ pub fn desinstaller(l: &Lieux, d: &Path, garder: bool, annuler: &AtomicBool, pro
         let _ = fs::remove_dir(p);
     }
     systeme::rafraichir_icones();
-    progres(1.0, "Terminé");
-    journal::ecrire("Désinstallation réussie");
+    progres(1.0, texte("setup.step.done"));
+    journal::ecrire(texte("setup.log.uninstalled"));
     Ok(())
 }
 
 fn etapes_desinstallation(l: &Lieux, d: &Path, liste: &Liste, t: &mut Travail) -> Result<(), Echec> {
-    (t.progres)(0.05, "Préparation");
+    (t.progres)(0.05, texte("setup.step.prepare"));
     reprendre(d)?;
     systeme::arreter_relais();
     // Clés posées par le logiciel pour parler au navigateur, seulement si elles mènent à son dossier.
@@ -543,13 +543,13 @@ fn etapes_desinstallation(l: &Lieux, d: &Path, liste: &Liste, t: &mut Travail) -
     t.creer_dossier(&ancien)?;
     for (i, nom) in liste.fichiers.iter().enumerate() {
         t.point()?;
-        (t.progres)(0.1 + 0.6 * i as f32 / liste.fichiers.len() as f32, "Retrait des fichiers");
+        (t.progres)(0.1 + 0.6 * i as f32 / liste.fichiers.len() as f32, texte("setup.step.removeFiles"));
         if d.join(nom).is_file() {
             t.deplacer(d.join(nom), ancien.join(nom))?;
         }
     }
     t.point()?;
-    (t.progres)(0.75, "Retrait des raccourcis et du registre");
+    (t.progres)(0.75, texte("setup.step.removeLinks"));
     for lien in [l.lien_bureau(), l.lien_menu()] {
         t.garder_contenu(&lien)?;
         sans_absence(fs::remove_file(&lien))?;

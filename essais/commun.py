@@ -22,7 +22,7 @@ VERSION = json.loads((APP / "Extension-Chrome-Brave/manifest.json").read_text(en
 CADENCE = 3 if int(VERSION.split(".")[1]) >= 20 else 1  # l'extension lit la page toutes les secondes avant la 2.20
 class Extension(threading.Thread):
     """Même dialogue que background.js, à la même cadence. Un nombre qui change part tout de suite, puis est confirmé."""
-    def __init__(s): super().__init__(daemon=True); s.stop = False; s.p = None; s.confirme = 0; s.vu = threading.Event(); s.lances = set()
+    def __init__(s): super().__init__(daemon=True); s.stop = False; s.p = None; s.confirme = 0; s.vu = threading.Event(); s.lances = set(); s.etat = ""  # etat : hors (internet coupé), google (session expirée)
     def ask(s, m):
         b = json.dumps(m).encode(); s.p.stdin.write(struct.pack("<I", len(b)) + b); s.p.stdin.flush()
         while True:
@@ -33,7 +33,9 @@ class Extension(threading.Thread):
         while not s.stop:
             try:
                 if s.p is None: s.p = subprocess.Popen([str(RELAIS), "chrome-extension://pnbfjiolghionpgbbeojblbpdejcbchn/"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=0x08000000)
-                r = s.ask({"type": "hello", "v": VERSION, "browser": "brave"}) if dernier is None else {"state": "ok", "embeds": None}
+                r = s.ask({"type": "hello", "v": VERSION, "browser": "brave", "online": s.etat != "hors"}) if dernier is None else {"state": "ok", "embeds": None}
+                if s.etat:
+                    s.ask({"type": "hello", "v": VERSION, "online": s.etat != "hors"}); s.etat == "google" and s.ask({"type": "signin", "channel": CH[0]}); time.sleep(1); continue
                 if r["state"] != "ok": time.sleep(.2); continue
                 for e in r["embeds"] or []:
                     (T / f"jeton{e['slot']}").write_text(e["token"])

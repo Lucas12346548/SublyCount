@@ -52,6 +52,24 @@ fn main() {
     println!("cargo:rerun-if-changed=legacy.txt");
     println!("cargo:rerun-if-changed=conditions.txt");
 
+    // Textes : une table triée, une colonne par langue. Le logiciel et l'extension ont leurs propres clés, inutiles ici.
+    const LANGUES: [&str; 3] = ["fr", "en", "es"];
+    let lire = |l: &str| {
+        let p = ici.join(format!("../langues/{l}.json"));
+        println!("cargo:rerun-if-changed={}", p.display());
+        serde_json::from_str::<std::collections::BTreeMap<String, String>>(&fs::read_to_string(p).expect("fichier de langue")).expect("fichier de langue au format JSON")
+    };
+    let langues = LANGUES.map(lire);
+    let mut textes = format!("pub const LANGUES: [&str; 3] = {LANGUES:?};\nstatic TEXTES: &[(&str, [&str; 3])] = &[\n");
+    for k in langues[0].keys().filter(|k| k.starts_with("setup.") || *k == "app.tagline") {
+        let v: Vec<_> = langues.iter().map(|l| l.get(k).unwrap_or_else(|| panic!("{k} manque dans une langue"))).collect();
+        textes += &format!("({k:?}, {v:?}),\n");
+    }
+    fs::write(sortie.join("textes.rs"), textes + "];\n").unwrap();
+    for f in ["conditions.en.txt", "conditions.es.txt"] {
+        println!("cargo:rerun-if-changed={f}");
+    }
+
     let config = slint_build::CompilerConfiguration::new().embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/installateur.slint", config).unwrap();
 
@@ -60,7 +78,7 @@ fn main() {
         let mut r = winresource::WindowsResource::new();
         r.set_icon("ui/images/sublycount.ico").set_manifest_file("setup.manifest").set_language(0x040c);
         r.set_version_info(winresource::VersionInfo::FILEVERSION, n).set_version_info(winresource::VersionInfo::PRODUCTVERSION, n);
-        for (k, v) in [("ProductName", "SublyCount"), ("FileDescription", "Installation de SublyCount"), ("CompanyName", "SublyCount"), ("LegalCopyright", "SublyCount"), ("OriginalFilename", "SublyCountSetup.exe"), ("InternalName", "sublycount_setup"), ("FileVersion", &version), ("ProductVersion", &version)] {
+        for (k, v) in [("ProductName", "SublyCount"), ("FileDescription", "SublyCount"), ("CompanyName", "SublyCount"), ("LegalCopyright", "SublyCount"), ("OriginalFilename", "SublyCountSetup.exe"), ("InternalName", "sublycount_setup"), ("FileVersion", &version), ("ProductVersion", &version)] {
             r.set(k, v);
         }
         r.compile().unwrap();

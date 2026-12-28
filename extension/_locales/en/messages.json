@@ -1,0 +1,8 @@
+{
+ "name": {
+  "message": "SublyCount — Studio already signed in"
+ },
+ "description": {
+  "message": "Sends the YouTube Studio subscriber count and the name of the latest public subscriber to SublyCount, on this PC. No password, cookie or token."
+ }
+}

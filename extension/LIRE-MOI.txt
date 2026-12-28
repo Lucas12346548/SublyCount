@@ -1,13 +1,22 @@
-SublyCount — Extension 2.20
+SublyCount — Extension 2.21
 
-Installe cette extension dans ton Chrome/Brave déjà connecté.
-Utilise de préférence le dossier stable indiqué par SublyCount.
-Lorsqu’un compteur est détecté et associé, seul son onglet est déplacé
-dans une fenêtre dédiée, intégrable au logiciel. Les autres onglets restent en place.
-Vérifie que le menu de l’extension affiche 2.20.
-La session reste dans Chrome/Brave : aucun cookie ni mot de passe n’est transféré.
-
+FRANÇAIS
+Installe cette extension dans ton navigateur déjà connecté à YouTube : Brave, Chrome, Edge, Opera ou Vivaldi.
+Utilise de préférence le dossier indiqué par SublyCount (Réglages, Extension du navigateur).
+Quand un compteur est trouvé, seul son onglet passe dans une fenêtre à part, affichée dans le logiciel. Tes autres onglets restent en place.
+La session reste dans ton navigateur : aucun cookie ni mot de passe n'est transféré.
 Le logiciel la tient à jour tout seul.
 
-La liaison manuelle avec clé reçoit désormais les commandes d’intégration.
-Menu navigateur → Installer / vérifier l’extension affiche la version détectée.
+ENGLISH
+Install this extension in the browser where you are already signed in to YouTube: Brave, Chrome, Edge, Opera or Vivaldi.
+Prefer the folder shown by SublyCount (Settings, Browser extension).
+When a counter is found, only its tab moves to a separate window, shown inside the app. Your other tabs stay in place.
+The session stays in your browser: no cookie or password is transferred.
+The app keeps it up to date by itself.
+
+ESPAÑOL
+Instala esta extensión en el navegador donde ya has iniciado sesión en YouTube: Brave, Chrome, Edge, Opera o Vivaldi.
+Usa preferentemente la carpeta indicada por SublyCount (Ajustes, Extensión del navegador).
+Cuando se encuentra un contador, solo su pestaña pasa a una ventana aparte, mostrada dentro de la aplicación. Tus otras pestañas se quedan en su sitio.
+La sesión se queda en tu navegador: no se transfiere ninguna cookie ni contraseña.
+La aplicación la mantiene actualizada sola.

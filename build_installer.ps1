@@ -96,7 +96,8 @@ New-Item -ItemType Directory -Force $charge, (Join-Path $charge 'Images'), (Join
 Copy-Item (Join-Path $build 'SublyCount.exe'), (Join-Path $build 'sublycount-host.exe'), (Join-Path $src 'sublycount.ico'), (Join-Path $racine 'app/logo-128.png') $charge
 Copy-Item (Join-Path $racine 'app/images/*') (Join-Path $charge 'Images')
 Get-ChildItem (Join-Path $racine 'extension') -File | Copy-Item -Destination (Join-Path $charge 'Extension-Chrome-Brave')
-EcrireTexte (Join-Path $charge 'LIRE-MOI.html') ([IO.File]::ReadAllText((Join-Path $racine 'app/LIRE-MOI.html')).Replace('@VERSION@', $version))
+Copy-Item -Recurse (Join-Path $racine 'extension/_locales') (Join-Path $charge 'Extension-Chrome-Brave')
+foreach ($aide in 'LIRE-MOI.html', 'HELP.html', 'AYUDA.html') { EcrireTexte (Join-Path $charge $aide) ([IO.File]::ReadAllText((Join-Path $racine "app/$aide")).Replace('@VERSION@', $version)) }
 $licences = "LICENCE DE SUBLYCOUNT`n`n" + [IO.File]::ReadAllText((Join-Path $racine 'LICENSE'))
 foreach ($f in Get-ChildItem (Join-Path $racine 'installer/licences') -File | Sort-Object Name) { $licences += "`n`n========== $($f.BaseName) ==========`n`n" + [IO.File]::ReadAllText($f.FullName) }
 EcrireTexte (Join-Path $charge 'LICENCES.txt') $licences

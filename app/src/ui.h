@@ -4,7 +4,7 @@
 #include "system.h"
 #include <cmath>
 enum : COLORREF { Back = RGB(15, 15, 15), Card = RGB(28, 28, 28), Text = RGB(241, 241, 241), Muted = RGB(170, 170, 170), Red = RGB(255, 0, 51), Amber = RGB(255, 190, 60), Green = RGB(62, 207, 112), Gray = RGB(42, 42, 42) };
-enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row };
+enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row, Flag };
 enum : unsigned { Center = 1, Wrap = 2, Bold = 4, Primary = 8, Off = 16, OnCard = 32 };
 struct Item { Kind kind; RECT r; Str text; int size = 13; COLORREF color = Text; unsigned flags = 0; int id = 0; bool operator==(const Item& o) const { return kind == o.kind && EqualRect(&r, &o.r) && text == o.text && size == o.size && color == o.color && flags == o.flags && id == o.id; } };
 inline RECT Rc(int x, int y, int w, int h) { return {x, y, x + w, y + h}; }
@@ -33,7 +33,14 @@ struct Canvas {
   DWORD shade[1025], ground = GetRValue(Back) << 16 | GetGValue(Back) << 8 | GetBValue(Back); for (int i = 0; i <= 1024; i++) shade[i] = Mix(ground, Red, (int)(120 * strength * (1 - std::sqrt(i / 1024.f))));
   for (int y = x.top; y < x.bottom; y++) { float v = (y - cy) / ry, v2 = v * v; if (v2 >= 1) continue; int half = (int)(rx * std::sqrt(1 - v2)), a = std::max<int>(x.left, (int)cx - half), b = std::min<int>(x.right, (int)cx + half + 1); DWORD* p = px + (y - area.top) * w - area.left; for (int X = a; X < b; X++) { float u = X - cx; p[X] = shade[std::min(1024, (int)((u * u * k + v2) * 1024))]; } }
  }
- void Write(const Str& t, RECT r, int size, bool bold, COLORREF c, UINT how) { SelectObject(dc, AllFonts().Get(size, bold)); SetTextColor(dc, c); Wide v = W(t); DrawTextW(dc, v.c_str(), (int)v.size(), &r, how | DT_NOPREFIX); }
+ void Write(const Str& t, RECT r, int size, bool bold, COLORREF c, UINT how) {
+  SelectObject(dc, AllFonts().Get(size, bold)); SetTextColor(dc, c); Wide v = W(t);
+#ifdef CONTROLE_TEXTES // essais seulement : note les textes plus grands que leur place
+  RECT need{0, 0, r.right - r.left, 0}; DrawTextW(dc, v.c_str(), (int)v.size(), &need, how | DT_NOPREFIX | DT_CALCRECT); int room = r.right - r.left - (how & DT_CENTER && !(how & DT_WORDBREAK) ? 12 : 0);
+  if (need.right > room || (how & DT_WORDBREAK && need.bottom > r.bottom - r.top + 1)) { static std::set<Str> seen; if (seen.insert(t).second) if (FILE* f = _wfopen((P().data + L"\\textes-coupes.txt").c_str(), L"ab")) { fprintf(f, "%d x %d dans %d x %d : %s\n", (int)need.right, (int)need.bottom, room, (int)(r.bottom - r.top), t.c_str()); fclose(f); } }
+#endif
+  DrawTextW(dc, v.c_str(), (int)v.size(), &r, how | DT_NOPREFIX);
+ }
  // Dessin d'un octet d'opacité par point, dans la couleur voulue.
  void Mask(const BYTE* a, int size, int x0, int y0, COLORREF c) { GdiFlush(); for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) { int X = x0 + x, Y = y0 + y; if (X < box.left || Y < box.top || X >= box.right || Y >= box.bottom) continue; DWORD& p = px[(Y - area.top) * w + X - area.left]; p = Mix(p, c, a[y * size + x]); } }
  void Pixels(const BYTE* bgra, int iw, int ih, int x0, int y0) { GdiFlush(); for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) { int X = x0 + x - area.left, Y = y0 + y - area.top; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const BYTE* s = bgra + (y * iw + x) * 4; if (s[3]) px[Y * w + X] = Mix(px[Y * w + X], RGB(s[2], s[1], s[0]), s[3]); } }
@@ -53,17 +60,31 @@ struct Rolling {
   int size = std::max(24, std::min((int)(H * .62), (int)(W0 / (std::max<int>((int)n, 5) * .62)))); HFONT f = AllFonts().Get(size, true);
   if (began && up && to != from) c.Glow(r, (float)(1 - e / Glow));
   SelectObject(c.dc, f); TEXTMETRICW m; GetTextMetricsW(c.dc, &m); int dw = 0; for (wchar_t d = '0'; d <= '9'; d++) { SIZE z; GetTextExtentPoint32W(c.dc, &d, 1, &z); dw = std::max(dw, (int)z.cx); } int sp = dw * 32 / 100, line = m.tmHeight, top = r.top + (H - line) / 2;
-  auto width = [&](const Str& s) { int w = 0; for (char ch : s) w += ch == ' ' ? sp : dw; return w; };
+  int mark = sp; for (wchar_t d : {L',', L'.'}) { SIZE z; GetTextExtentPoint32W(c.dc, &d, 1, &z); mark = std::max(mark, (int)z.cx); } auto wide = [&](char ch) { return ch == ' ' ? sp : ch >= '0' && ch <= '9' ? dw : mark; };
+  auto width = [&](const Str& s) { int w = 0; for (char ch : s) w += wide(ch); return w; };
   int wa = from < 0 ? width(b) : width(a), wb = width(b), x = r.left + (W0 + wa + (int)((wb - wa) * t)) / 2;
   a.insert(0, n - a.size(), ' '); b.insert(0, n - b.size(), ' ');
   HRGN clip = CreateRectRgn(r.left - c.area.left, top - c.area.top, r.right - c.area.left, top + line - c.area.top); SelectClipRgn(c.dc, clip); DeleteObject(clip);
   SetTextColor(c.dc, Text); UINT align = SetTextAlign(c.dc, TA_CENTER | TA_TOP); auto put = [&](char ch, int X, int Y) { if (ch != ' ') { wchar_t w = ch; TextOutW(c.dc, X, Y, &w, 1); } };
-  for (size_t i = n; i-- > 0;) { int w = b[i] == ' ' && (a[i] == ' ' || t >= 1) ? sp : dw; x -= w; if (a[i] == b[i] || t >= 1) put(b[i], x + w / 2, top); else { int d = (int)(line * t) * (up ? -1 : 1); put(a[i], x + w / 2, top + d); put(b[i], x + w / 2, top + d + (up ? line : -line)); } }
+  for (size_t i = n; i-- > 0;) { int w = t >= 1 ? wide(b[i]) : std::max(wide(a[i]), wide(b[i])); x -= w; if (a[i] == b[i] || t >= 1) put(b[i], x + w / 2, top); else { int d = (int)(line * t) * (up ? -1 : 1); put(a[i], x + w / 2, top + d); put(b[i], x + w / 2, top + d + (up ? line : -line)); } }
   SetTextAlign(c.dc, align); SelectClipRgn(c.dc, nullptr);
   if (began && to > from) { double k = e / Glow, o = std::min(1.0, (1 - k) * 2); COLORREF col = RGB((int)(15 + 240 * o), (int)(15 * (1 - o)), (int)(15 + 36 * o)); int fs = std::max(18, size * 24 / 100), X = r.left + (W0 + wb) / 2 + 6; c.Write("+" + Grouped(to - from), Rc(std::min(X, (int)r.right - fs * 4), top + (int)(line * .16 * (1 - k)), fs * 6, fs * 2), fs, true, col, DT_LEFT | DT_TOP | DT_SINGLELINE); }
  }
 };
 
+// Drapeau de la langue, dessiné au point : Windows n'a pas d'émojis de drapeaux. Neuf essais par point pour des bords lisses.
+inline void DrawFlag(Canvas& c, RECT r, int language) {
+ RECT x; if (!IntersectRect(&x, &r, &c.box)) return; GdiFlush(); float w = (float)(r.right - r.left), h = (float)(r.bottom - r.top), q = 3.f; const COLORREF white = RGB(255, 255, 255);
+ auto at = [&](float u, float v) -> COLORREF {
+  if (language == 0) return u < w / 3 ? RGB(0, 38, 153) : u < w * 2 / 3 ? white : RGB(225, 0, 32); if (language == 2) return v < h / 4 || v >= h * 3 / 4 ? RGB(198, 11, 30) : RGB(255, 196, 0);
+  float dx = std::fabs(u - w / 2), dy = std::fabs(v - h / 2), len = std::sqrt(w * w + h * h), a = std::fabs((u * h - v * w) / len), b = std::fabs((u * h + v * w - w * h) / len), d = std::min(a, b);
+  if (dx < h * .1f || dy < h * .1f) return RGB(200, 16, 46); if (dx < h * .17f || dy < h * .17f) return white; return d < h * .045f ? RGB(200, 16, 46) : d < h * .11f ? white : RGB(1, 33, 105);
+ };
+ for (int Y = x.top; Y < x.bottom; Y++) for (int X = x.left; X < x.right; X++) {
+  int R = 0, G = 0, B = 0, n = 0; for (int k = 0; k < 9; k++) { float u = X - r.left + (k % 3 + .5f) / 3, v = Y - r.top + (k / 3 + .5f) / 3, ex = std::max({q - u, u - (w - q), 0.f}), ey = std::max({q - v, v - (h - q), 0.f}); if (ex * ex + ey * ey > q * q) continue; COLORREF p = at(u, v); R += GetRValue(p); G += GetGValue(p); B += GetBValue(p); n++; }
+  if (n) { DWORD& p = c.px[(Y - c.area.top) * c.w + X - c.area.left]; p = Canvas::Mix(p, RGB(R / n, G / n, B / n), n * 255 / 9); }
+ }
+}
 struct Screen {
  HWND h = nullptr; std::vector<Item> items; int hot = 0, pressed = 0, focus = 0; bool keys = false;
  std::vector<Item> top; bool modal = false; std::function<void(Canvas&)> over; std::function<bool(UINT, WPARAM, LPARAM)> first; // panneau posé sur l'écran : ses éléments, son dessin, ses messages
@@ -89,6 +110,7 @@ struct Screen {
      case Picture: c.Round(t.r, 8, RGB(70, 70, 70)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
      case Cross: { if (over || (keys && focus == t.id)) c.Round(t.r, height / 2.f, keys && focus == t.id ? RGB(90, 90, 90) : RGB(58, 58, 58)); if (icons) c.Mask(icons + 5 * 324, 18, (t.r.left + t.r.right) / 2 - 9, (t.r.top + t.r.bottom) / 2 - 9, over ? Text : Muted); break; }
      case Row: break; // dessinée par le panneau
+     case Flag: DrawFlag(c, t.r, t.size); break;
      case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) { RECT r = t.r; InflateRect(&r, 0, 0); c.Round(r, height / 2.f, Text); } RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
     }
  }
@@ -125,7 +147,15 @@ inline Item Btn(int id, int x, int y, int w, int h, const Str& t, unsigned f = 0
 
 inline void DarkTitle(HWND h) { static auto set = (HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD))(void*)GetProcAddress(LoadLibraryW(L"dwmapi.dll"), "DwmSetWindowAttribute"); BOOL on = TRUE; if (set) set(h, 20, &on, sizeof on); }
 inline void TrimMemory() { SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1); }
-inline void OpenLink(HWND owner, const Wide& what) { if ((INT_PTR)ShellExecuteW(owner, L"open", what.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) MessageBoxW(owner, L"Windows n'a pas pu ouvrir ce lien.", L"SublyCount", MB_ICONWARNING); }
+// Message de Windows avec les boutons dans la langue du logiciel : ceux de Windows suivent la langue de Windows.
+inline int Say(HWND owner, const Str& text, UINT flags = MB_ICONINFORMATION, const Str& title = "SublyCount") {
+ static HHOOK hook = nullptr; hook = SetWindowsHookExW(WH_CBT, [](int code, WPARAM w, LPARAM l) -> LRESULT {
+  if (code == HCBT_ACTIVATE) { UnhookWindowsHookEx(hook); hook = nullptr; HWND h = (HWND)w; bool ask = GetDlgItem(h, IDYES); for (int id : {IDOK, IDCANCEL, IDYES, IDNO}) if (GetDlgItem(h, id)) SetDlgItemTextW(h, id, W(id == IDYES ? T("common.yes") : id == IDNO ? T("common.no") : ask ? T("common.cancel") : T("common.ok")).c_str()); return 0; }
+  return CallNextHookEx(nullptr, code, w, l);
+ }, nullptr, GetCurrentThreadId());
+ int r = MessageBoxW(owner, W(text).c_str(), W(title).c_str(), flags); if (hook) { UnhookWindowsHookEx(hook); hook = nullptr; } return r;
+}
+inline void OpenLink(HWND owner, const Wide& what) { if ((INT_PTR)ShellExecuteW(owner, L"open", what.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) Say(owner, T("error.link"), MB_ICONWARNING); }
 inline bool CopyText(HWND h, const Str& t) { Wide v = W(t); for (int i = 0; i < 5; i++) { if (OpenClipboard(h)) { EmptyClipboard(); HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (v.size() + 1) * 2); bool ok = false; if (g) { memcpy(GlobalLock(g), v.c_str(), (v.size() + 1) * 2); GlobalUnlock(g); ok = SetClipboardData(CF_UNICODETEXT, g) != nullptr; if (!ok) GlobalFree(g); } CloseClipboard(); return ok; } Sleep(20); } return false; }
 
 // Fenêtre secondaire : bloque la principale, garde la boucle de messages active.

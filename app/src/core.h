@@ -118,6 +118,8 @@ inline bool ParseJson(const Str& text, Json& out) {
  out = Json(); if (!r.Value(out)) return false; r.Space(); return r.p == r.end;
 }
 
+#include "langues.h"
+
 // ---------------------------------------------------------------- contrôles
 inline bool IsDigits(const Str& s) { if (s.empty() || s.size() > 15 || (s.size() > 1 && s[0] == '0')) return false; for (char c : s) if (c < '0' || c > '9') return false; return true; }
 inline bool IdChar(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-'; }
@@ -150,7 +152,6 @@ inline Str UrlFor(const Str& channel) { return "https://studio.youtube.com/chann
 inline bool SameSecret(const Str& a, const Str& b) { if (a.empty() || a.size() != b.size()) return false; int d = 0; for (size_t i = 0; i < a.size(); i++) d |= a[i] ^ b[i]; return !d; }
 inline bool HexText(const Str& s, size_t n) { if (s.size() != n) return false; for (char c : s) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false; return true; }
 inline bool ExtensionOrigin(Str o) { if (!o.empty() && o.back() == '/') o.pop_back(); const char* p = "chrome-extension://"; if (o.compare(0, 19, p) || o.size() != 51) return false; for (size_t i = 19; i < 51; i++) if (o[i] < 'a' || o[i] > 'p') return false; return true; }
-inline Str Grouped(i64 v) { if (v < 0) return "–"; Str d = std::to_string(v), r; for (size_t i = 0; i < d.size(); i++) { if (i && (d.size() - i) % 3 == 0) r += ' '; r += d[i]; } return r; }
 
 // ---------------------------------------------------------------- filtre des lectures
 // Plusieurs pages de la même chaîne peuvent envoyer leur nombre, dont une figée sur un ancien total.
@@ -200,11 +201,11 @@ struct DayCount {
 };
 
 // ---------------------------------------------------------------- notes de version
-// CHANGEMENTS.md est inclus tel quel dans le logiciel. Le format est expliqué en haut de ce fichier.
+// CHANGEMENTS.md et ses traductions, dans langues, sont inclus tels quels dans le logiciel. Le format est expliqué en haut de ce fichier.
 struct Note { int kind; Str title, text; };                      // kind : rang dans NoteKinds
 struct NoteVersion { Str name; i64 number; std::vector<Note> notes; };
-inline const char* const* NoteKinds() { static const char* const k[] = {"Nouveautés", "Améliorations", "Corrections de bugs", "Performances", "Interface"}; return k; }
-enum { NoteKindCount = 5 };
+// Titres acceptés dans les fichiers : les mêmes que notes.kind0 à notes.kind4 de chaque langue.
+inline int NoteKind(const Str& t) { static const char* const k[] = {"Nouveautés", "Améliorations", "Corrections de bugs", "Performances", "Interface", "New", "Improvements", "Bug fixes", "Performance", "Interface", "Novedades", "Mejoras", "Corrección de errores", "Rendimiento", "Interfaz"}; for (int i = 0; i < 15; i++) if (t == k[i]) return i % 5; return -1; }
 // « 1.48.0 » devient 1048000, « 1.40 » devient 1040000. Renvoie -1 si ce n'est pas une version.
 inline i64 NoteNumber(const Str& s) { i64 r = 0, n = 0; int parts = 0, digits = 0; for (size_t i = 0; i <= s.size(); i++) { char c = i < s.size() ? s[i] : '.'; if (c == '.') { if (!digits || ++parts > 3) return -1; r = r * 1000 + n; n = digits = 0; } else if (c >= '0' && c <= '9' && ++digits < 4) n = n * 10 + c - '0'; else return -1; } if (parts < 2) return -1; return parts == 2 ? r * 1000 : r; }
 // Lignes non comprises : ajoutées à wrong, pour les tests. Dans le logiciel, elles sont ignorées.
@@ -215,9 +216,10 @@ inline std::vector<NoteVersion> ReadNotes(const Str& text, std::vector<Str>* wro
   if (hidden || !l.compare(0, 4, "<!--")) { hidden = l.find("-->") == Str::npos; continue; }
   if (l.empty() || !l.compare(0, 2, "# ")) continue;
   if (!l.compare(0, 11, "## Version ")) { Str v = l.substr(11); i64 n = NoteNumber(v); kind = -1; if (n < 0) bad(l); out.push_back({v, n, {}}); continue; }
-  if (!l.compare(0, 4, "### ")) { kind = -1; for (int i = 0; i < NoteKindCount; i++) if (l.substr(4) == NoteKinds()[i]) kind = i; if (kind < 0) bad(l); continue; }
-  size_t cut = l.find(" : "); if (out.empty() || kind < 0 || l.compare(0, 2, "- ") || cut == Str::npos || cut < 3 || cut + 3 >= l.size()) { bad(l); continue; }
-  Note n{kind, l.substr(2, cut - 2), l.substr(cut + 3)}; for (Str* t : {&n.title, &n.text}) t->erase(std::remove(t->begin(), t->end(), '`'), t->end()); unsigned char& c = (unsigned char&)n.text[0]; if (c >= 'a' && c <= 'z') c -= 32; else if (c == 0xC3 && (unsigned char)n.text[1] >= 0xA0) n.text[1] -= 32;
+  if (!l.compare(0, 4, "### ")) { kind = NoteKind(l.substr(4)); if (kind < 0) bad(l); continue; }
+  size_t cut = l.find(" : "), after = cut + 3; if (cut == Str::npos) { cut = l.find(": "); after = cut + 2; } // « titre : texte » en français, « titre: texte » ailleurs
+  if (out.empty() || kind < 0 || l.compare(0, 2, "- ") || cut == Str::npos || cut < 3 || after >= l.size()) { bad(l); continue; }
+  Note n{kind, l.substr(2, cut - 2), l.substr(after)}; for (Str* t : {&n.title, &n.text}) t->erase(std::remove(t->begin(), t->end(), '`'), t->end()); unsigned char& c = (unsigned char&)n.text[0]; if (c >= 'a' && c <= 'z') c -= 32; else if (c == 0xC3 && (unsigned char)n.text[1] >= 0xA0) n.text[1] -= 32;
   out.back().notes.push_back(n);
  }
  out.erase(std::remove_if(out.begin(), out.end(), [](auto& v) { return v.number < 0 || v.notes.empty(); }), out.end());
@@ -261,7 +263,7 @@ struct Link {
  }
  Str Reply(const char* state, int slot, const Str& channel) const {
   Json r; r["type"] = Json::Text("ack"); r["state"] = Json::Text(closing ? "closing" : state); r["slot"] = Json::Num(slot); r["app"] = Json::Text(appVersion); r["extLatest"] = Json::Text(stuck ? restart : extVersion);
-  Json& e = r["embeds"]; e.type = Json::Array;
+  r["lang"] = Json::Text(Languages()[AllTexts().now].code); Json& e = r["embeds"]; e.type = Json::Array;
   if (!closing) for (auto& c : channels) if (!token[c.slot].empty()) { Json x; x["channel"] = Json::Text(c.id); x["token"] = Json::Text(token[c.slot]); x["slot"] = Json::Num(c.slot); e.a.push_back(x); }
   if (!channel.empty()) r["channel"] = Json::Text(channel);
   return r.ToText();
@@ -305,7 +307,7 @@ inline Str OverlayPage(const Str& mode, const Str& version) {
  return "<!doctype html><meta charset='utf-8'><title>SublyCount</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}.n{position:absolute}text{font:700 100px 'Segoe UI',sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:central}" + css + "</style>" + body + "<script>const V='" + version + "';" + R"JS(
 const NS='http://www.w3.org/2000/svg',H=130,MS=900,EASE='cubic-bezier(.2,.7,.2,1)';let gone=0;
 const make=(tag,at,to)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);to.append(e);return e;};
-function sizes(s){const t=make('text',{},s);t.textContent='00000';const d=t.getComputedTextLength()/5||56;t.remove();return c=>c===' '?d*.4:d;}
+function sizes(s){const t=make('text',{},s);t.textContent='00000';const d=t.getComputedTextLength()/5||56;t.remove();return c=>c===' '?d*.4:/\d/.test(c)?d:d*.5;}
 const wide=(v,w)=>[...v].reduce((n,c)=>n+w(c),0);
 // Affiche v. Avec old, seules les colonnes qui changent défilent de old vers v.
 function draw(s,v,old){
@@ -321,7 +323,7 @@ function draw(s,v,old){
  if(old){const d=(wide(old,w)-W)/2;if(d)g.animate([{transform:`translateX(${d}px)`},{transform:'none'}],{duration:MS,easing:EASE});}
 }
 // Un nombre reçu pendant un défilement attend la fin, puis défile à son tour.
-function put(s,v){const old=s.dataset.v||'';s.next=v;if(s.busy||v===old)return;if(!v||!old){draw(s,v);return;}
+function put(s,v){const old=s.dataset.v||'';s.next=v;if(s.busy||v===old)return;if(!v||!old||v.replace(/\D/g,'')===old.replace(/\D/g,'')){draw(s,v);return;} // même nombre, autre langue : pas d'animation
  s.busy=true;draw(s,v,old);setTimeout(()=>{s.busy=false;draw(s,v);put(s,s.next);},MS+40);}
 const all=[...document.querySelectorAll('.n')];
 // Le logiciel écrit ici seulement quand un nombre change. Liaison coupée : nouvel essai chaque seconde, nombre effacé après 4 s.

@@ -268,3 +268,15 @@ fn arguments_versions_et_journal() {
     let p = std::env::var("USERPROFILE").unwrap();
     assert_eq!(journal::masquer(&format!("dans {}\\x", p.to_uppercase())), "dans %USERPROFILE%\\x");
 }
+
+#[test]
+fn langues() {
+    assert_eq!([0x040c, 0x0c0c, 0x0409, 0x0809, 0x0c0a, 0x080a, 0x0407].map(langue::de_windows), [0, 0, 1, 1, 2, 2, 0]);
+    assert_eq!(langue::reglage("{\"AutoStart\":true,\"Language\":\"es\"}"), Some(2));
+    assert_eq!(langue::reglage("{ \"Language\" : \"en\" }"), Some(1));
+    for vide in ["{\"Language\":\"auto\"}", "{}", "", "{\"Language\":", "{\"Language\":3}"] {
+        assert_eq!(langue::reglage(vide), None, "{vide}");
+    }
+    assert_eq!(langue::avec("setup.space", &[&"{1}", &"b"]), t("setup.space").replace("{0}", "\u{1}").replace("{1}", "b").replace('\u{1}', "{1}"));
+    assert!(!t("setup.next").is_empty() && t("absente").is_empty() && langue::conditions().contains("MIT"));
+}

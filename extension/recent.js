@@ -9,7 +9,7 @@
  function texts(n,out=[]){if(skip(n))return out;const t=own(n);if(t)out.push(t);for(const k of kids(n))texts(k,out);return out;}
  function images(n,out=[]){if(heading(n)){out.push(n);return out;}if(/^(IMG|YT-IMG-SHADOW)$/.test(n.tagName)){out.push(n);return out;}for(const k of kids(n))images(k,out);return out;}
  const isTitle=t=>t.length<45&&/abonn|subscri|suscri|inscri|iscritt/i.test(t)&&/r[ée]cent|recient|derni|latest|neue|ultim|últim/i.test(t);
- const isCount=t=>/^[\d\s.,\u00a0\u202f]*\d[\d\s.,\u00a0\u202f]*\s*(k|m|md|mio|mrd)?\s*(d[’'])?(abonn|subscri|suscri|inscri|iscritt|$)/i.test(t)||/^(aucun|no)\s+(abonn|subscri)/i.test(t);
+ const isCount=t=>/^[\d\s.,\u00a0\u202f]*\d[\d\s.,\u00a0\u202f]*\s*(k|m|md|mio|mrd)?\s*(d[’'])?(abonn|subscri|suscri|inscri|iscritt|$)/i.test(t)||/^(aucun|no|ning[úu]n|sin)\s+(abonn|subscri|suscri)/i.test(t);
  const heading=n=>/^H[1-6]$/.test(n.tagName)||n.getAttribute('role')==='heading';
  // Images entre le titre de la carte et le titre suivant.
  function after(list,title){const i=list.findIndex(n=>heading(n)&&(n===title||n.contains(title)));list=list.slice(i+1);const end=list.findIndex(heading);return i<0?list.filter(n=>!heading(n)):end<0?list:list.slice(0,end);}

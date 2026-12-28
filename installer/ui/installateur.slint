@@ -14,6 +14,14 @@ export global Logos {
     in property <image> barre;
 }
 
+// Textes de langues/fr.json, en.json et es.json. Le programme répond à t. Changer langue relit tout.
+export global Textes {
+    in property <int> langue;
+    pure callback t(int, string, string, string) -> string;
+    public pure function d(cle: string) -> string { return t(langue, cle, "", ""); }
+    public pure function avec(cle: string, a: string, b: string) -> string { return t(langue, cle, a, b); }
+}
+
 global Theme {
     out property <color> bleu: #0066ff;
     out property <color> cyan: #00d4ff;
@@ -205,7 +213,7 @@ component Voile inherits Rectangle {
 }
 
 export component Fenetre inherits Window {
-    title: "Installation de SublyCount";
+    title: Textes.d("setup.window");
     icon: @image-url("images/logo.png");
     no-frame: true;
     width: 960px; height: 540px;
@@ -215,7 +223,7 @@ export component Fenetre inherits Window {
     in property <string> version;
     in property <bool> maj-auto;
     in-out property <Ecran> ecran: Ecran.accueil;
-    in property <string> titre-barre: "Installation de SublyCount";
+    in property <string> titre-barre: Textes.d("setup.window");
     // Options
     in-out property <string> dossier;
     in property <string> espace-requis;
@@ -225,18 +233,18 @@ export component Fenetre inherits Window {
     in-out property <bool> menu: true;
     in-out property <bool> avec-windows: false;
     // Installation
-    in property <string> action-haut: "Installation de";
+    in property <string> action-haut;
     in property <float> progression;
     in property <string> etape;
     in property <bool> arret-demande;
     // Fin et erreur
-    in property <string> fin-haut: "Installation";
-    in property <string> fin-bas: "terminée";
+    in property <string> fin-haut;
+    in property <string> fin-bas: Textes.d("setup.done");
     in property <string> fin-texte;
     in property <bool> fin-lancable: true;
     in-out property <bool> lancer: true;
-    in property <string> erreur-haut: "Installation";
-    in property <string> erreur-bas: "interrompue";
+    in property <string> erreur-haut;
+    in property <string> erreur-bas;
     in property <string> erreur-texte;
     in property <bool> reessai-possible: true;
     // Version déjà installée
@@ -307,7 +315,7 @@ export component Fenetre inherits Window {
         nom1 := Text { x: (392px - self.preferred-width - nom2.preferred-width) / 2; y: 297px; text: "Subly"; color: Theme.texte; font-family: Theme.marque; font-size: 52px; }
         nom2 := Text { x: nom1.x + nom1.preferred-width; y: 297px; text: "Count"; color: Theme.cyan; font-family: Theme.marque; font-size: 52px; }
         Rectangle { x: 50px; y: 374px; width: 292px; height: 2px; background: @linear-gradient(90deg, #2f95ff00 0%, #2f95ff 40%, #2f95ff 60%, #2f95ff00 100%); }
-        Texte { x: 0; y: 388px; width: 392px; horizontal-alignment: center; text: "Tes abonnés en direct"; color: Theme.texte; font-size: 20px; }
+        Texte { x: 0; y: 388px; width: 392px; horizontal-alignment: center; text: Textes.d("app.tagline"); color: Theme.texte; font-size: 20px; }
 
         // Zone de droite
         Rectangle {
@@ -318,18 +326,18 @@ export component Fenetre inherits Window {
                 width: 568px; height: 423px;
                 Rectangle {
                     x: 33px; width: 494px;
-                    Titre { x: 0; width: 100%; haut: "Installation de"; bas: "SublyCount"; }
-                    Texte { x: 0; y: 134px; text: "Bienvenue dans l’assistant d’installation."; color: Theme.texte; font-size: 19px; }
-                    Texte { x: 0; y: 168px; width: 480px; wrap: word-wrap; text: "Cet assistant te guide pour installer SublyCount sur ton ordinateur."; font-size: 17px; }
+                    Titre { x: 0; width: 100%; haut: Textes.d("setup.titleInstall"); bas: "SublyCount"; }
+                    Texte { x: 0; y: 134px; text: Textes.d("setup.welcome"); color: Theme.texte; font-size: 19px; }
+                    Texte { x: 0; y: 168px; width: 480px; wrap: word-wrap; text: Textes.d("setup.welcomeText"); font-size: 17px; }
                     Separateur { x: 0; y: 228px; width: 100%; }
-                    Atout { x: 0; y: root.maj-auto ? 244px : 254px; width: 100%; texte: "Compatible avec Windows 10 et 11"; }
-                    Atout { x: 0; y: root.maj-auto ? 274px : 292px; width: 100%; texte: "Léger et performant"; }
-                    if root.maj-auto: Atout { x: 0; y: 304px; width: 100%; texte: "Mises à jour automatiques"; }
+                    Atout { x: 0; y: root.maj-auto ? 244px : 254px; width: 100%; texte: Textes.d("setup.compatible"); }
+                    Atout { x: 0; y: root.maj-auto ? 274px : 292px; width: 100%; texte: Textes.d("setup.light"); }
+                    if root.maj-auto: Atout { x: 0; y: 304px; width: 100%; texte: Textes.d("setup.autoUpdate"); }
                     Separateur { x: 0; y: 345px; width: 100%; }
                     Image { x: 3px; y: 363px; width: 34px; height: 34px; source: @image-url("images/info.svg"); colorize: #0a94ff; }
-                    Texte { x: 60px; y: 358px; text: "En cliquant sur Suivant, tu acceptes"; font-size: 15px; }
-                    les := Texte { x: 60px; y: 380px; text: "les "; font-size: 15px; }
-                    lien := Lien { x: 60px + les.preferred-width; y: 380px; texte: "conditions d’utilisation"; actif: root.ecran == Ecran.accueil && root.libre; clic => { root.conditions-ouvertes = true; racine.focus(); } }
+                    Texte { x: 60px; y: 358px; text: Textes.d("setup.accept"); font-size: 15px; }
+                    les := Texte { x: 60px; y: 380px; text: Textes.d("setup.acceptThe"); font-size: 15px; }
+                    lien := Lien { x: 60px + les.preferred-width; y: 380px; texte: Textes.d("setup.termsLink"); actif: root.ecran == Ecran.accueil && root.libre; clic => { root.conditions-ouvertes = true; racine.focus(); } }
                     Texte { x: lien.x + lien.width; y: 380px; text: "."; font-size: 15px; }
                 }
             }
@@ -339,8 +347,8 @@ export component Fenetre inherits Window {
                 width: 568px; height: 423px;
                 Rectangle {
                     x: 33px; width: 494px;
-                    Text { x: 0; y: 22px; text: "Où installer SublyCount ?"; color: Theme.texte; font-family: Theme.gras; font-size: 25px; }
-                    Texte { x: 0; y: 60px; text: "Le dossier proposé convient dans la plupart des cas."; font-size: 15px; }
+                    Text { x: 0; y: 22px; text: Textes.d("setup.where"); color: Theme.texte; font-family: Theme.gras; font-size: 25px; }
+                    Texte { x: 0; y: 60px; text: Textes.d("setup.whereText"); font-size: 15px; }
                     Rectangle {
                         x: 0; y: 94px; width: 376px; height: 42px; border-radius: 9px; border-width: 1.5px; clip: true;
                         border-color: root.erreur-dossier != "" ? #ff5470 : champ.has-focus ? Theme.cyan : #1c5fae; background: #010b20e8;
@@ -361,14 +369,14 @@ export component Fenetre inherits Window {
                             }
                         }
                     }
-                    Bouton { x: 388px; y: 94px; width: 106px; height: 42px; petit: true; texte: "Parcourir"; actif: root.ecran == Ecran.options && root.libre; clic => { root.parcourir(); } }
-                    if root.erreur-dossier == "": Texte { x: 0; y: 144px; text: "Espace requis : " + root.espace-requis + "      Espace disponible : " + root.espace-libre; font-size: 14px; }
+                    Bouton { x: 388px; y: 94px; width: 106px; height: 42px; petit: true; texte: Textes.d("setup.browse"); actif: root.ecran == Ecran.options && root.libre; clic => { root.parcourir(); } }
+                    if root.erreur-dossier == "": Texte { x: 0; y: 144px; text: Textes.avec("setup.space", root.espace-requis, root.espace-libre); font-size: 14px; }
                     if root.erreur-dossier != "": Texte { x: 0; y: 144px; width: 494px; wrap: word-wrap; text: root.erreur-dossier; font-size: 14px; color: #ff8fa3; }
                     Separateur { x: 0; y: 192px; width: 100%; }
-                    Case { x: 0; y: 212px; width: 494px; texte: "Créer un raccourci sur le bureau"; cochee <=> root.bureau; actif: root.ecran == Ecran.options && root.libre; }
-                    Case { x: 0; y: 252px; width: 494px; texte: "Ajouter au menu Démarrer"; cochee <=> root.menu; actif: root.ecran == Ecran.options && root.libre; }
-                    Case { x: 0; y: 296px; width: 494px; texte: "Lancer SublyCount avec Windows"; detail: "Ton compteur est prêt dès que le PC démarre."; cochee <=> root.avec-windows; actif: root.ecran == Ecran.options && root.libre; }
-                    Texte { x: 0; y: 372px; width: 494px; text: "Aucun droit administrateur demandé."; font-size: 13.5px; }
+                    Case { x: 0; y: 212px; width: 494px; texte: Textes.d("setup.desktop"); cochee <=> root.bureau; actif: root.ecran == Ecran.options && root.libre; }
+                    Case { x: 0; y: 252px; width: 494px; texte: Textes.d("setup.startMenu"); cochee <=> root.menu; actif: root.ecran == Ecran.options && root.libre; }
+                    Case { x: 0; y: 296px; width: 494px; texte: Textes.d("setup.withWindows"); detail: Textes.d("setup.withWindowsText"); cochee <=> root.avec-windows; actif: root.ecran == Ecran.options && root.libre; }
+                    Texte { x: 0; y: 372px; width: 494px; text: Textes.d("setup.noAdmin"); font-size: 13.5px; }
                 }
             }
 
@@ -383,7 +391,7 @@ export component Fenetre inherits Window {
                         x: 0; y: 238px; width: 494px; height: 12px; border-radius: 6px; background: #0a2350; clip: true;
                         Rectangle { x: 0; width: max(12px, parent.width * clamp(root.progression, 0, 1)); height: 100%; border-radius: 6px; background: @linear-gradient(90deg, #0066ff 0%, #00d4ff 100%); animate width { duration: Theme.duree; easing: ease-out; } }
                     }
-                    Texte { x: 0; y: 264px; width: 494px; text: root.arret-demande ? "Annulation. Je remets ton PC comme avant." : root.etape; font-size: 16px; overflow: elide; }
+                    Texte { x: 0; y: 264px; width: 494px; text: root.arret-demande ? Textes.d("setup.cancelling") : root.etape; font-size: 16px; overflow: elide; }
                     accessible-role: progress-indicator;
                     accessible-value: round(root.progression * 100);
                 }
@@ -398,7 +406,7 @@ export component Fenetre inherits Window {
                     Rectangle { x: 0; y: 152px; width: 42px; height: 42px; border-radius: 21px; background: #0a84ff; Icone { source: @image-url("images/coche.svg"); width: 30px; height: 30px; } }
                     Texte { x: 60px; y: 146px; width: 430px; height: 54px; vertical-alignment: center; wrap: word-wrap; text: root.fin-texte; font-size: 16.5px; color: Theme.texte; }
                     if root.fin-lancable: Separateur { x: 0; y: 228px; width: 100%; }
-                    if root.fin-lancable: Case { x: 0; y: 248px; width: 494px; texte: "Lancer SublyCount"; cochee <=> root.lancer; actif: root.ecran == Ecran.fin; }
+                    if root.fin-lancable: Case { x: 0; y: 248px; width: 494px; texte: Textes.d("setup.launch"); cochee <=> root.lancer; actif: root.ecran == Ecran.fin; }
                 }
             }
 
@@ -411,7 +419,7 @@ export component Fenetre inherits Window {
                     Image { x: 0; y: 154px; width: 40px; height: 40px; source: @image-url("images/alerte.svg"); colorize: #ffb547; }
                     Texte { x: 60px; y: 146px; width: 430px; height: max(56px, self.preferred-height); vertical-alignment: center; wrap: word-wrap; text: root.erreur-texte; font-size: 16.5px; color: Theme.texte; }
                     Separateur { x: 0; y: 300px; width: 100%; }
-                    Bouton { x: 0; y: 322px; width: 170px; height: 40px; petit: true; texte: "Ouvrir le journal"; actif: root.ecran == Ecran.erreur && root.libre; clic => { root.ouvrir-journal(); } }
+                    Bouton { x: 0; y: 322px; width: 170px; height: 40px; petit: true; texte: Textes.d("setup.openLog"); actif: root.ecran == Ecran.erreur && root.libre; clic => { root.ouvrir-journal(); } }
                 }
             }
 
@@ -420,11 +428,11 @@ export component Fenetre inherits Window {
                 width: 568px; height: 423px;
                 Rectangle {
                     x: 33px; width: 494px;
-                    Titre { x: 0; width: 100%; haut: "Déjà installé"; bas: "SublyCount"; }
-                    Texte { x: 0; y: 134px; text: "Version installée : " + root.version-installee + ". Tes réglages sont gardés."; color: Theme.texte; font-size: 16px; }
-                    Choix { x: 0; y: 176px; width: 494px; titre: "Mettre à jour"; detail: root.maj-detail; icone: @image-url("images/maj.svg"); actif: root.maj-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-maj(); } }
-                    Choix { x: 0; y: 248px; width: 494px; titre: "Réparer"; detail: root.reparer-detail; icone: @image-url("images/reparer.svg"); actif: root.reparer-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-reparer(); } }
-                    Choix { x: 0; y: 320px; width: 494px; titre: "Désinstaller"; detail: "Retire le logiciel de ce PC."; icone: @image-url("images/corbeille.svg"); actif: root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-desinstaller(); } }
+                    Titre { x: 0; width: 100%; haut: Textes.d("setup.already"); bas: "SublyCount"; }
+                    Texte { x: 0; y: 134px; text: Textes.avec("setup.alreadyText", root.version-installee, ""); color: Theme.texte; font-size: 16px; }
+                    Choix { x: 0; y: 176px; width: 494px; titre: Textes.d("setup.update"); detail: root.maj-detail; icone: @image-url("images/maj.svg"); actif: root.maj-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-maj(); } }
+                    Choix { x: 0; y: 248px; width: 494px; titre: Textes.d("setup.repair"); detail: root.reparer-detail; icone: @image-url("images/reparer.svg"); actif: root.reparer-possible && root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-reparer(); } }
+                    Choix { x: 0; y: 320px; width: 494px; titre: Textes.d("setup.uninstall"); detail: Textes.d("setup.uninstallText"); icone: @image-url("images/corbeille.svg"); actif: root.ecran == Ecran.maintenance && root.libre; clic => { root.choisir-desinstaller(); } }
                 }
             }
 
@@ -433,10 +441,10 @@ export component Fenetre inherits Window {
                 width: 568px; height: 423px;
                 Rectangle {
                     x: 33px; width: 494px;
-                    Titre { x: 0; width: 100%; haut: "Désinstaller"; bas: "SublyCount"; }
-                    Texte { x: 0; y: 142px; width: 490px; wrap: word-wrap; text: "Le logiciel, ses raccourcis et ses clés de registre vont être retirés. Tes autres fichiers ne bougent pas."; color: Theme.texte; font-size: 16.5px; }
+                    Titre { x: 0; width: 100%; haut: Textes.d("setup.uninstall"); bas: "SublyCount"; }
+                    Texte { x: 0; y: 142px; width: 490px; wrap: word-wrap; text: Textes.d("setup.uninstallWarn"); color: Theme.texte; font-size: 16.5px; }
                     Separateur { x: 0; y: 222px; width: 100%; }
-                    Case { x: 0; y: 244px; width: 494px; texte: "Garder mes réglages"; detail: root.garder-reglages ? "Tes comptes et ton bilan du jour seront là si tu réinstalles." : "Tes comptes liés et ton bilan du jour seront effacés."; cochee <=> root.garder-reglages; actif: root.ecran == Ecran.desinstallation && root.libre; }
+                    Case { x: 0; y: 244px; width: 494px; texte: Textes.d("setup.keep"); detail: root.garder-reglages ? Textes.d("setup.keepYes") : Textes.d("setup.keepNo"); cochee <=> root.garder-reglages; actif: root.ecran == Ecran.desinstallation && root.libre; }
                 }
             }
         }
@@ -447,7 +455,7 @@ export component Fenetre inherits Window {
         Bouton {
             x: root.ecran == Ecran.installation || root.ecran == Ecran.maintenance ? 789px : 630px; y: 478px; width: root.ecran == Ecran.installation || root.ecran == Ecran.maintenance ? 152px : 142px; height: 46px;
             visible: root.ecran != Ecran.fin;
-            texte: root.ecran == Ecran.erreur || root.ecran == Ecran.maintenance ? "Fermer" : "Annuler";
+            texte: root.ecran == Ecran.erreur || root.ecran == Ecran.maintenance ? Textes.d("setup.close") : Textes.d("setup.cancel");
             actif: root.peut-annuler && root.libre && root.ecran != Ecran.fin;
             clic => { root.annuler(); }
         }
@@ -455,7 +463,7 @@ export component Fenetre inherits Window {
             x: 789px; y: 478px; width: 152px; height: 46px; principal: true;
             visible: root.ecran != Ecran.installation && root.ecran != Ecran.maintenance;
             fleche: root.ecran == Ecran.accueil;
-            texte: root.ecran == Ecran.accueil ? "Suivant" : root.ecran == Ecran.options ? "Installer" : root.ecran == Ecran.fin ? "Terminer" : root.ecran == Ecran.erreur ? "Réessayer" : "Désinstaller";
+            texte: root.ecran == Ecran.accueil ? Textes.d("setup.next") : root.ecran == Ecran.options ? Textes.d("setup.install") : root.ecran == Ecran.fin ? Textes.d("setup.finish") : root.ecran == Ecran.erreur ? Textes.d("setup.retry") : Textes.d("setup.uninstall");
             actif: root.peut-suivre && root.libre;
             clic => { root.suivant(); }
         }
@@ -467,9 +475,9 @@ export component Fenetre inherits Window {
         }
         Image { x: 12px; y: 5px; width: 32px; height: 32px; source: Logos.barre; }
         Texte { x: 58px; y: 0; height: 42px; vertical-alignment: center; text: root.titre-barre; color: Theme.texte; font-size: 15.5px; }
-        BoutonFenetre { x: 804px; y: 5px; nom: "Réduire"; icone: @image-url("images/reduire.svg"); clic => { root.reduire(); } }
-        BoutonFenetre { x: 858px; y: 5px; nom: "Agrandir"; icone: @image-url("images/agrandir.svg"); actif: false; }
-        BoutonFenetre { x: 911px; y: 5px; nom: "Fermer"; danger: true; icone: @image-url("images/fermer.svg"); actif: (root.peut-annuler || root.ecran == Ecran.fin) && root.libre; clic => { root.fermer(); } }
+        BoutonFenetre { x: 804px; y: 5px; nom: Textes.d("setup.minimize"); icone: @image-url("images/reduire.svg"); clic => { root.reduire(); } }
+        BoutonFenetre { x: 858px; y: 5px; nom: Textes.d("setup.maximize"); icone: @image-url("images/agrandir.svg"); actif: false; }
+        BoutonFenetre { x: 911px; y: 5px; nom: Textes.d("setup.close"); danger: true; icone: @image-url("images/fermer.svg"); actif: (root.peut-annuler || root.ecran == Ecran.fin) && root.libre; clic => { root.fermer(); } }
 
         // Conditions d'utilisation
         Voile {
@@ -477,7 +485,7 @@ export component Fenetre inherits Window {
             width: 960px; height: 540px;
             Rectangle {
                 x: 150px; y: 52px; width: 660px; height: 436px; border-radius: 14px; border-width: 1px; border-color: Theme.ligne; background: #020b22;
-                Text { x: 28px; y: 20px; text: "Conditions d’utilisation"; color: Theme.texte; font-family: Theme.gras; font-size: 22px; }
+                Text { x: 28px; y: 20px; text: Textes.d("setup.terms"); color: Theme.texte; font-family: Theme.gras; font-size: 22px; }
                 defile := Flickable {
                     x: 28px; y: 64px; width: 604px; height: 294px; interactive: true;
                     content-width: 590px; content-height: corps.preferred-height;
@@ -488,7 +496,7 @@ export component Fenetre inherits Window {
                     x: 640px; y: 64px; width: 5px; height: 294px; border-radius: 2.5px; background: #0a2350;
                     Rectangle { x: 0; width: 5px; border-radius: 2.5px; background: #1c81e6; height: parent.height * defile.height / defile.content-height; y: -defile.content-y * parent.height / defile.content-height; }
                 }
-                Bouton { x: 480px; y: 374px; width: 152px; height: 42px; principal: true; petit: true; texte: "Fermer"; actif: root.conditions-ouvertes; clic => { root.conditions-ouvertes = false; racine.focus(); } }
+                Bouton { x: 480px; y: 374px; width: 152px; height: 42px; principal: true; petit: true; texte: Textes.d("setup.close"); actif: root.conditions-ouvertes; clic => { root.conditions-ouvertes = false; racine.focus(); } }
             }
         }
 
@@ -498,10 +506,10 @@ export component Fenetre inherits Window {
             width: 960px; height: 540px;
             Rectangle {
                 x: 230px; y: 156px; width: 500px; height: 226px; border-radius: 14px; border-width: 1px; border-color: Theme.ligne; background: #020b22;
-                Text { x: 28px; y: 22px; text: "SublyCount est ouvert"; color: Theme.texte; font-family: Theme.gras; font-size: 21px; }
+                Text { x: 28px; y: 22px; text: Textes.d("setup.running"); color: Theme.texte; font-family: Theme.gras; font-size: 21px; }
                 Texte { x: 28px; y: 62px; width: 444px; wrap: word-wrap; font-size: 15.5px; text: root.ouvert-texte; }
-                Bouton { x: 156px; y: 162px; width: 130px; height: 42px; petit: true; texte: "Annuler"; actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.renoncer-fermeture(); racine.focus(); } }
-                Bouton { x: 298px; y: 162px; width: 174px; height: 42px; petit: true; principal: true; texte: root.fermeture-en-cours ? "Fermeture…" : "Fermer et continuer"; actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.fermer-logiciel(); } }
+                Bouton { x: 156px; y: 162px; width: 130px; height: 42px; petit: true; texte: Textes.d("setup.cancel"); actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.renoncer-fermeture(); racine.focus(); } }
+                Bouton { x: 298px; y: 162px; width: 174px; height: 42px; petit: true; principal: true; texte: root.fermeture-en-cours ? Textes.d("setup.closing") : Textes.d("setup.closeContinue"); actif: root.logiciel-ouvert && !root.fermeture-en-cours; clic => { root.fermer-logiciel(); } }
             }
         }
 
