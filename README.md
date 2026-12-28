@@ -134,7 +134,7 @@ Une seule fois :
 À chaque version :
 
 1. Change le numéro dans `VERSION`, par exemple `1.43.0`.
-2. Ajoute les nouveautés dans `CHANGEMENTS.md`, sous `## Version 1.43.0`.
+2. Ajoute les notes dans `CHANGEMENTS.md`, sous `## Version 1.43.0`. Le format est expliqué en haut du fichier. Le logiciel, GitHub et Discord les reprennent.
 3. Envoie le changement sur `main`. C'est tout.
 
 GitHub compile, teste sur Windows, puis publie tout seul `SublyCount-1.43.0.exe`, son SHA-256 et la fiche signée `sublycount-update.txt`. Sans le secret, la version sort quand même, mais elle ne propose pas de mises à jour.

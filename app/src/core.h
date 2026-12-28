@@ -185,6 +185,7 @@ public:
 struct DayCount {
  Str channel, day; i64 last = -1, start = -1, gained = 0, from = 0;
  i64 Change() const { return start < 0 || last < 0 ? 0 : last - start; }
+ i64 ChangeOn(const Str& today) const { return day == today ? Change() : 0; } // chiffres d'un autre jour : pas ceux d'aujourd'hui
  void Begin(const Str& today, i64 now) { day = today; start = last; gained = 0; from = now; }
  bool Feed(const Str& ch, i64 value, i64 now, const Str& today) {
   if (!ch.empty() && channel != ch) { *this = DayCount(); channel = ch; }
@@ -197,6 +198,34 @@ struct DayCount {
  Json Save() const { Json j; j["Channel"] = Json::Text(channel); j["Day"] = Json::Text(day); j["Last"] = Json::Num(last); j["Start"] = Json::Num(start); j["Gained"] = Json::Num(gained); j["From"] = DateJson(from); return j; }
  void Load(const Json& j) { channel = j.GetText("Channel"); day = j.GetText("Day"); last = j.GetInt("Last", -1); start = j.GetInt("Start", -1); gained = j.GetInt("Gained"); from = j.GetDate("From"); }
 };
+
+// ---------------------------------------------------------------- notes de version
+// CHANGEMENTS.md est inclus tel quel dans le logiciel. Le format est expliqué en haut de ce fichier.
+struct Note { int kind; Str title, text; };                      // kind : rang dans NoteKinds
+struct NoteVersion { Str name; i64 number; std::vector<Note> notes; };
+inline const char* const* NoteKinds() { static const char* const k[] = {"Nouveautés", "Améliorations", "Corrections de bugs", "Performances", "Interface"}; return k; }
+enum { NoteKindCount = 5 };
+// « 1.48.0 » devient 1048000, « 1.40 » devient 1040000. Renvoie -1 si ce n'est pas une version.
+inline i64 NoteNumber(const Str& s) { i64 r = 0, n = 0; int parts = 0, digits = 0; for (size_t i = 0; i <= s.size(); i++) { char c = i < s.size() ? s[i] : '.'; if (c == '.') { if (!digits || ++parts > 3) return -1; r = r * 1000 + n; n = digits = 0; } else if (c >= '0' && c <= '9' && ++digits < 4) n = n * 10 + c - '0'; else return -1; } if (parts < 2) return -1; return parts == 2 ? r * 1000 : r; }
+// Lignes non comprises : ajoutées à wrong, pour les tests. Dans le logiciel, elles sont ignorées.
+inline std::vector<NoteVersion> ReadNotes(const Str& text, std::vector<Str>* wrong = nullptr) {
+ std::vector<NoteVersion> out; int kind = -1; bool hidden = false; auto bad = [&](const Str& l) { if (wrong) wrong->push_back(l); };
+ for (size_t p = 0; p < text.size();) {
+  size_t e = text.find('\n', p); if (e == Str::npos) e = text.size(); Str l = text.substr(p, e - p); p = e + 1; while (!l.empty() && (l.back() == ' ' || l.back() == '\r')) l.pop_back();
+  if (hidden || !l.compare(0, 4, "<!--")) { hidden = l.find("-->") == Str::npos; continue; }
+  if (l.empty() || !l.compare(0, 2, "# ")) continue;
+  if (!l.compare(0, 11, "## Version ")) { Str v = l.substr(11); i64 n = NoteNumber(v); kind = -1; if (n < 0) bad(l); out.push_back({v, n, {}}); continue; }
+  if (!l.compare(0, 4, "### ")) { kind = -1; for (int i = 0; i < NoteKindCount; i++) if (l.substr(4) == NoteKinds()[i]) kind = i; if (kind < 0) bad(l); continue; }
+  size_t cut = l.find(" : "); if (out.empty() || kind < 0 || l.compare(0, 2, "- ") || cut == Str::npos || cut < 3 || cut + 3 >= l.size()) { bad(l); continue; }
+  Note n{kind, l.substr(2, cut - 2), l.substr(cut + 3)}; for (Str* t : {&n.title, &n.text}) t->erase(std::remove(t->begin(), t->end(), '`'), t->end()); unsigned char& c = (unsigned char&)n.text[0]; if (c >= 'a' && c <= 'z') c -= 32; else if (c == 0xC3 && (unsigned char)n.text[1] >= 0xA0) n.text[1] -= 32;
+  out.back().notes.push_back(n);
+ }
+ out.erase(std::remove_if(out.begin(), out.end(), [](auto& v) { return v.number < 0 || v.notes.empty(); }), out.end());
+ for (auto& v : out) std::stable_sort(v.notes.begin(), v.notes.end(), [](auto& a, auto& b) { return a.kind < b.kind; });
+ std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.number > b.number; }); return out;
+}
+// Versions à présenter après une mise à jour. seen : dernière version déjà présentée, ou -1 si le logiciel n'en a jamais présenté.
+inline std::vector<NoteVersion> UnseenNotes(std::vector<NoteVersion> all, i64 seen, i64 current) { all.erase(std::remove_if(all.begin(), all.end(), [&](auto& v) { return v.number > current || (seen < 0 ? v.number != current : v.number <= seen); }), all.end()); return all; }
 
 // ---------------------------------------------------------------- liaison avec l'extension
 // Un nom de chaîne est écrit par un inconnu : une ligne, sans caractère de commande, 200 octets au plus.
