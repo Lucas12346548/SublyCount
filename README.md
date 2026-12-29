@@ -21,6 +21,10 @@ SublyCount est un projet indépendant. Il n'est ni affilié ni approuvé par You
 
 ![Le compteur en direct : les chiffres défilent à chaque nouvel abonné](images/demo-logiciel.gif)
 
+La fenêtre s'adapte à toutes les tailles, du petit écran à la 4K, et suit l'échelle de Windows.
+
+![La même fenêtre en grand, en hauteur et en tout petit](images/tailles.png)
+
 Les nombres de toutes les images sont fictifs. Les captures viennent d'un PC de test, la police change un peu sur Windows.
 
 ## Télécharger

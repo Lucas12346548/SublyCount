@@ -110,7 +110,7 @@ while time.monotonic() < fin and p.poll() is None:
         if k < .7: fait = (hasard.randrange(max(1, r.right)), hasard.randrange(max(1, r.bottom))); clic(*fait, h)
         elif k < .9: fait = hasard.choice([9, 13, 27, 32, 33, 34, 35, 36, 38, 40]); U.PostMessageW(h, 0x100, fait, 0)
         elif k < .95: U.PostMessageW(h, 0x20A, hasard.choice([120, -120 & 0xFFFF]) << 16, 0)
-        elif h == fenetre(): U.SetWindowPos(h, None, 0, 0, hasard.randrange(860, 1500), hasard.randrange(560, 1000), 0x16)
+        elif h == fenetre(): U.SetWindowPos(h, None, 0, 0, hasard.randrange(300, 1500), hasard.randrange(300, 1000), 0x16)
         derniers.append((h == fenetre(), round(k, 2), fait)); time.sleep(.015)
     time.sleep(.05); fermer_autres(); nombre[0] += hasard.choice([-1, 0, 1, 2]); U.IsHungAppWindow(fenetre()) and rates.append("fenêtre figée")
     if hasard.random() < .1: U.ShowWindow(fenetre(), hasard.choice([6, 9, 3, 9]))

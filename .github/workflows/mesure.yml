@@ -52,6 +52,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: nouvelle, path: dist/*.exe }
 
+  # Ouverture de la fenêtre, comparée à la version publiée sur la même machine.
+  demarrage:
+    needs: compiler
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: '${{ github.token }}', PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: nouvelle, path: setup }
+      - name: Comparer
+        run: |
+          gh release download -p 'SublyCount-*.exe' -D publiee
+          Start-Process (Get-Item publiee/*.exe).FullName -ArgumentList '/S', '/D=C:\publiee' -Wait
+          Copy-Item C:\publiee C:\avant -Recurse
+          Start-Process (Get-Item setup/*.exe).FullName -ArgumentList '/S', '/D=C:\publiee' -Wait
+          python essais/demarrage.py C:\publiee C:\avant
+
   nouvelle:
     needs: compiler
     runs-on: windows-latest
@@ -75,6 +93,11 @@ jobs:
           pip install pillow
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
           python essais/fonctions.py $d
+      - name: Toutes les tailles d'écran
+        if: always()
+        run: |
+          $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
+          python essais/ecrans.py $d
       - name: Robustesse
         if: always()
         run: |

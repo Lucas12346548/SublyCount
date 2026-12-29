@@ -12,14 +12,13 @@ struct NotesPanel {
  static Str ReadFile() { HMODULE me = GetModuleHandleW(nullptr); HRSRC r = FindResourceW(me, MAKEINTRESOURCEW(3), (LPCWSTR)RT_RCDATA); return r ? Str((const char*)LockResource(LoadResource(me, r)), SizeofResource(me, r)) : Str(); }
  int Max() const { return std::max(0, total - int(view.bottom - view.top)); }
  RECT Bar() const { int h = view.bottom - view.top, t = std::max(36, h * h / std::max(1, total)); return Rc(card.right - 13, view.top + (Max() ? (int)((h - t) * scroll / Max()) : 0), 6, t); }
- void Dirty() { InvalidateRect(ui->h, &card, FALSE); }
+ void Dirty() { ui->Dirty(card); }
 
  // ---- contenu
- int Height(const Str& t, int width, int size, bool bold) { HDC dc = GetDC(ui->h); HGDIOBJ old = SelectObject(dc, AllFonts().Get(size, bold)); RECT r{0, 0, width, 0}; Wide v = W(t); DrawTextW(dc, v.c_str(), (int)v.size(), &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX); SelectObject(dc, old); ReleaseDC(ui->h, dc); return r.bottom; }
  void Layout() {
-  if (!open) return; RECT rc; GetClientRect(ui->h, &rc); int W0 = rc.right, H0 = rc.bottom; if (W0 < 200 || H0 < 200) return; cw = W0; ch = H0;
-  int w = std::min(510, W0 - 64), inner = w - Side * 2 - 8, y = 6; lines.clear();
-  auto text = [&](const Str& t, int x, int size, bool bold, COLORREF c, int gap) { int h = Height(t, inner - x, size, bold); lines.push_back({y, h, x, -1, -1, t, size, bold, c}); y += h + gap; };
+  if (!open) return; SIZE room = ui->Room(); int W0 = room.cx, H0 = room.cy; if (W0 < 200 || H0 < 200) return; cw = W0; ch = H0;
+  int w = std::min(510, W0 - (W0 < 620 ? 24 : 64)), inner = w - Side * 2 - 8, y = 6; lines.clear();
+  auto text = [&](const Str& t, int x, int size, bool bold, COLORREF c, int gap) { int h = ui->Tall(t, inner - x, size, bold); lines.push_back({y, h, x, -1, -1, t, size, bold, c}); y += h + gap; };
   for (size_t i = 0; i < list.size(); i++) {
    auto& v = list[i]; if (history) { lines.push_back({y, 44, 0, -2, (int)i, "Version " + v.name, 15, true, Text}); y += 50; if (!wide[i]) continue; y += 4; } else if (list.size() > 1) { if (i) y += 6; text("Version " + v.name, 0, 17, true, Text, 12); }
    for (size_t k = 0; k < v.notes.size(); k++) {
@@ -28,32 +27,32 @@ struct NotesPanel {
    }
    y += 4;
   }
-  total = y; int h = std::min(std::min(Head + total + Foot, 560), H0 - 96); card = Rc((W0 - w) / 2, (H0 - h) / 2, w, h); view = Rc(card.left + Side, card.top + Head, inner, h - Head - Foot);
+  total = y; int h = std::min(std::min(Head + total + Foot, 560), H0 - (H0 < 520 ? 24 : 96)); card = Rc((W0 - w) / 2, (H0 - h) / 2, w, h); view = Rc(card.left + Side, card.top + Head, inner, h - Head - Foot);
   target = std::min(target, (float)Max()); scroll = std::min(scroll, (float)Max()); Place(); InvalidateRect(ui->h, nullptr, FALSE);
  }
  // Éléments cliquables. Une ligne de version cachée par le défilement ne se clique pas, mais le clavier l'atteint.
  void Place() {
   std::vector<Item>& t = ui->top; t.clear(); int y = card.bottom - 50;
   if (history) for (auto& l : lines) if (l.kind == -2) { RECT r = Rc(view.left - 8, view.top + l.y - (int)scroll, view.right - view.left + 8, l.h), x; if (!IntersectRect(&x, &r, &view)) SetRectEmpty(&x); x.left = IsRectEmpty(&x) ? 0 : r.left; t.push_back({Row, x, "", 0, Text, 0, IdRow + l.version}); }
-  if (!history) t.push_back(Btn(IdHistory, card.left + Side, y, 222, 34, "Historique des mises à jour", OnCard));
+  if (!history) { bool slim = card.right - card.left < 420; t.push_back(Btn(IdHistory, card.left + Side, y, slim ? 110 : 222, 34, slim ? "Historique" : "Historique des mises à jour", OnCard)); }
   t.push_back(Btn(IdOk, card.right - Side - 140, y, 140, 34, history ? "Fermer" : "J'ai compris", Primary)); t.push_back({Cross, Rc(card.right - 50, card.top + 20, 32, 32), "", 0, Text, 0, IdClose});
  }
 
  // ---- dessin
  void Paint(Canvas& c) {
   float k = Fade(); int dim = 256 - (int)(150 * k); GdiFlush(); for (int i = 0, n = c.w * c.h; i < n; i++) { DWORD p = c.px[i]; c.px[i] = ((p & 0xFF00FF) * dim >> 8 & 0xFF00FF) | ((p & 0xFF00) * dim >> 8 & 0xFF00); }
-  int slide = (int)((1 - k) * 14); RECT r = card, x; OffsetRect(&r, 0, slide); if (!IntersectRect(&x, &r, &c.area)) return;
+  int slide = (int)((1 - k) * 14); RECT r = card, x; OffsetRect(&r, 0, slide); RECT d = Scale(r, c.z); if (!IntersectRect(&x, &d, &c.area)) return;
   std::vector<DWORD> under; int uw = x.right - x.left; if (k < 1) { under.resize(uw * (x.bottom - x.top)); for (int y = x.top; y < x.bottom; y++) memcpy(&under[(y - x.top) * uw], c.px + (y - c.area.top) * c.w + x.left - c.area.left, uw * 4); }
   c.Round(r, 18, RGB(58, 58, 58)); InflateRect(&r, -1, -1); c.Round(r, 17, RGB(24, 24, 24)); int L = card.left + Side, T = card.top + slide;
-  if (ui->logo) c.Pixels(ui->logo, ui->logoSize, ui->logoSize, L, T + 16);
-  c.Write(history ? "Historique des mises à jour" : "Quoi de neuf", Rc(L + 58, T + 14, card.right - L - 116, 28), 20, true, Text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+  c.Icon(AppIcon(Px(44, c.z)), L, T + 16, 44);
+  c.Write(history ? card.right - card.left < 420 ? "Historique" : "Historique des mises à jour" : "Quoi de neuf", Rc(L + 58, T + 14, card.right - L - 116, 28), 20, true, Text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   c.Write(history ? "Version installée : " + current : list.size() > 1 && since > 0 ? "SublyCount " + current + " · tout ce qui a changé depuis la " + Name(since) : "SublyCount " + current, Rc(L + 58, T + 42, card.right - L - 116, 20), 13, false, Muted, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   c.Fill(Rc(card.left + 1, view.top + slide - 1, card.right - card.left - 2, 1), RGB(44, 44, 44)); c.Fill(Rc(card.left + 1, view.bottom + slide, card.right - card.left - 2, 1), RGB(44, 44, 44));
   RECT v = view; v.left -= 8; OffsetRect(&v, 0, slide); c.Clip(&v);
   for (auto& l : lines) {
    int y = view.top + slide + l.y - (int)scroll, X = view.left + l.x, W0 = view.right - X; if (y + l.h < v.top || y > v.bottom) continue;
    if (l.kind == -2) { int id = IdRow + l.version; bool hot = ui->hot == id, foc = ui->keys && ui->focus == id; if (foc) c.Round(Rc(X - 8, y, W0 + 8, l.h), 12, Text); RECT b = Rc(X - 8, y, W0 + 8, l.h); InflateRect(&b, -2, -2); c.Round(b, 10, hot ? RGB(50, 50, 50) : RGB(36, 36, 36)); c.Write(l.text, Rc(X + 8, y, W0 - 50, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); if (list[l.version].name == current) c.Write("installée", Rc(X + 8, y, W0 - 52, l.h), 13, false, Green, DT_SINGLELINE | DT_VCENTER | DT_RIGHT); Chevron(c, view.right - 22, y + l.h / 2, wide[l.version]); }
-   else if (l.kind >= 0) { c.Round(Rc(X, y, 28, 28), 9, Blend(l.color)); if (ui->icons) c.Mask(ui->icons + l.kind * 324, 18, X + 5, y + 5, l.color); c.Write(l.text, Rc(X + 38, y, W0 - 38, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); }
+   else if (l.kind >= 0) { c.Round(Rc(X, y, 28, 28), 9, Blend(l.color)); if (ui->icons) c.Mask(ui->icons + l.kind * 54 * 54, 54, 18, X + 5, y + 5, l.color); c.Write(l.text, Rc(X + 38, y, W0 - 38, l.h), l.size, true, l.color, DT_SINGLELINE | DT_VCENTER); }
    else c.Write(l.text, Rc(X, y, W0, l.h), l.size, l.bold, l.color, DT_WORDBREAK);
   }
   c.Clip(nullptr); if (Max()) { RECT b = Bar(); OffsetRect(&b, 0, slide); c.Round(b, 3, dragging ? RGB(130, 130, 130) : RGB(84, 84, 84)); }
