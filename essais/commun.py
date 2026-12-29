@@ -22,7 +22,7 @@ VERSION = json.loads((APP / "Extension-Chrome-Brave/manifest.json").read_text(en
 CADENCE = 3 if int(VERSION.split(".")[1]) >= 20 else 1  # l'extension lit la page toutes les secondes avant la 2.20
 class Extension(threading.Thread):
     """Même dialogue que background.js, à la même cadence. Un nombre qui change part tout de suite, puis est confirmé."""
-    def __init__(s): super().__init__(daemon=True); s.stop = False; s.p = None; s.confirme = 0; s.vu = threading.Event(); s.lances = set()
+    def __init__(s): super().__init__(daemon=True); s.stop = False; s.p = None; s.confirme = 0; s.vu = threading.Event(); s.lances = set(); s.jour = [None, None]; s.dernier = {}
     def ask(s, m):
         b = json.dumps(m).encode(); s.p.stdin.write(struct.pack("<I", len(b)) + b); s.p.stdin.flush()
         while True:
@@ -38,7 +38,7 @@ class Extension(threading.Thread):
                 for e in r["embeds"] or []:
                     (T / f"jeton{e['slot']}").write_text(e["token"])
                     if e["slot"] == 1 and 1 not in s.lances: s.lances.add(1); subprocess.Popen([str(BRAVE), "--app=" + url(CH[1])])
-                for i, c in enumerate(CH): r = s.ask({"type": "count", "channel": c, "count": str(nombre[i]), "url": url(c), "hidden": False, "v": VERSION, "embedStatus": "ok"})
+                for i, c in enumerate(CH): r = s.ask({"type": "count", "channel": c, "count": str(nombre[i]), "url": url(c), "hidden": False, "v": VERSION, "embedStatus": "ok", **s.dernier}); s.jour[i] = r.get("day")
                 if r["state"] != "ok": dernier = None; continue
                 s.vu.set(); neuf = dernier is not None and dernier != nombre; dernier = list(nombre); fin = time.monotonic() + (.3 if neuf else CADENCE)
                 while time.monotonic() < fin and nombre == dernier and not s.stop: time.sleep(.02)

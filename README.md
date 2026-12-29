@@ -62,7 +62,7 @@ Clique sur "Installer l'extension". Le logiciel t'indique les trois étapes, à 
 
 <img src="images/installer-extension.png" width="640" alt="Les trois étapes pour ajouter l'extension">
 
-Le bouton de l'extension, dans ton navigateur, montre la liaison et le nombre lu.
+Le bouton de l'extension, dans ton navigateur, montre la liaison, le nombre exact, l'évolution du jour et le dernier abonné de chaque chaîne.
 
 <img src="images/extension.png" width="340" alt="Fenêtre de l'extension">
 

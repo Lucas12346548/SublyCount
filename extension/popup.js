@@ -15,20 +15,40 @@ function setLink(ui) {
   else if (ui.native === 'app_offline') { dot.classList.add('warn'); t.textContent = 'SublyCount fermé'; hint.textContent = 'Ouvre le logiciel : la reconnexion est automatique.'; }
   else { dot.classList.add('bad'); t.textContent = 'Liaison locale indisponible'; hint.textContent = 'Ouvre SublyCount une fois sur ce PC (il enregistre la liaison), puis clique Reconnecter.'; }
 }
+// Chaque carte est gardée d'une mise à jour à l'autre : un nombre qui arrive pendant un clic n'annule pas le clic.
+const cards = new Map();
+function add(parent, tag, cls, text = '') { const e = document.createElement(tag); e.className = cls; e.textContent = text; parent.append(e); return e; }
+function card(channel) {
+  const box = document.createElement('div'); box.className = 'carte';
+  const line = add(box, 'div', 'ligne'), title = add(line, 'span', 'compte'); add(line, 'span', 'puce', short(channel));
+  const count = add(box, 'p', 'nombre'), infos = add(box, 'div', 'infos'), foot = add(box, 'div', 'ligne'), state = add(foot, 'span', 'muted'), stop = add(foot, 'button', '', 'Ne plus ouvrir');
+  stop.title = 'Ne plus ouvrir automatiquement cette chaîne';
+  const info = name => { const e = add(infos, 'div', 'info', name); return add(e, 'b', ''); }, day = info('Aujourd’hui'), last = info('Dernier abonné');
+  stop.onclick = async () => { await chrome.runtime.sendMessage({ type: 'forget', channel }); stop.textContent = 'Arrêté'; };
+  return { box, title, count, state, day, last };
+}
 function render(ui) {
   setLink(ui);
-  const box = $('channels'); box.textContent = '';
-  for (const c of (ui && ui.channels) || []) {
-    const d = document.createElement('div'); d.className = 'ch';
-    const name = document.createElement('div'); name.className = 'muted';
-    name.textContent = 'Chaîne ' + short(c.channel) + (Number.isInteger(c.slot) ? ' · Compte ' + (c.slot + 1) : '');
-    const n = document.createElement('b'); n.textContent = c.state === 'ok' ? Number(c.count).toLocaleString('fr-FR') : '—';
-    const s = document.createElement('div'); s.className = 'muted';
-    s.textContent = APP[c.app] || (c.state === 'ok' ? 'Mis à jour à ' + new Date(c.at).toLocaleTimeString('fr-FR') + (c.hidden ? ' · onglet en arrière-plan' : '') : REASONS[c.state] || '');
-    const b = document.createElement('button'); b.className = 's'; b.textContent = 'Ne plus ouvrir automatiquement cette chaîne';
-    b.onclick = async () => { await chrome.runtime.sendMessage({ type: 'forget', channel: c.channel }); b.textContent = 'Arrêté'; };
-    d.append(name, n, s, b); box.append(d);
-  }
+  $('retry').className = ui && ui.native !== 'ok' ? 'rouge' : '';
+  $('version').textContent = (ui && ui.app ? 'Logiciel ' + ui.app + ' · ' : '') + 'Extension ' + chrome.runtime.getManifest().version;
+  const list = (ui && ui.channels) || [], seen = new Set(list.map(c => c.channel));
+  $('vide').hidden = !ui || ui.native !== 'ok' || list.length > 0;
+  for (const [id, k] of cards) if (!seen.has(id)) { k.box.remove(); cards.delete(id); }
+  list.forEach((c, i) => {
+    let k = cards.get(c.channel); if (!k) cards.set(c.channel, k = card(c.channel));
+    if ($('channels').children[i] !== k.box) $('channels').insertBefore(k.box, $('channels').children[i] || null);
+    k.title.textContent = Number.isInteger(c.slot) ? 'Compte ' + (c.slot + 1) : 'Chaîne';
+    k.count.textContent = c.state === 'ok' ? Number(c.count).toLocaleString('fr-FR') : '—';
+    if (c.state === 'ok') add(k.count, 'small', '', 'abonnés');
+    const known = c.state === 'ok' && Number.isInteger(c.day);
+    k.day.textContent = !known ? '—' : (c.day > 0 ? '+' : c.day < 0 ? '−' : '') + Math.abs(c.day).toLocaleString('fr-FR');
+    k.day.className = !known || !c.day ? '' : c.day > 0 ? 'plus' : 'moins';
+    // Le nombre a monté après le dernier nom connu : YouTube n'a pas donné le nom de cet abonné.
+    const unnamed = c.rise > c.lastAt && new Date(c.rise).toDateString() === new Date().toDateString();
+    k.last.textContent = unnamed ? (c.gain > 1 ? '+' + c.gain : 'Nouveau') + ' à ' + new Date(c.rise).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : c.last || '—';
+    k.last.title = unnamed ? 'YouTube n’a pas donné de nom.' + (c.last ? ' Nom d’avant : ' + c.last : '') : c.last || '';
+    k.state.textContent = APP[c.app] || (c.state === 'ok' ? 'Mis à jour à ' + new Date(c.at).toLocaleTimeString('fr-FR') + (c.hidden ? ' · onglet en arrière-plan' : '') : REASONS[c.state] || '');
+  });
 }
 chrome.storage.local.get('ui').then(x => render(x.ui));
 chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch.ui) render(ch.ui.newValue); });

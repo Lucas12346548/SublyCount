@@ -22,6 +22,11 @@ x = Extension(); p, *_ = lancer(); photo("01_demarrage"); x.start(); x.vu.wait(2
 photo("02_quoi_de_neuf"); verifier(affiches() == 1, "les notes s'affichent après une mise à jour"); verifier(bool(session().get("NotesSeen")), "version retenue"); verifier(not (DATA / "maj/SublyCountSetup.exe").exists(), "ancien installateur effacé")
 molette(4); photo("03_defilement"); clic(272, 477); photo("04_historique"); touche(0x1B); photo("05_ferme")
 clic(103, 515, 2); im = photo("06_apercu"); verifier(bleu(im), "la page Studio s'affiche dans l'aperçu"); clic(103, 515, 1); verifier(not bleu(photo("07_apercu_ferme")), "l'aperçu se ferme")
+# Dernier abonné : nom et date, puis hausse sans nom, puis nom repéré.
+def compte1(): return session()["Sources"][0]
+x.dernier = {"last": "Zoé 😀", "lastAt": 0, "lastDay": int(time.time() * 1000) - 5 * 86400000, "lastNote": "liste"}; time.sleep(8); photo("07d_dernier_date"); verifier(compte1().get("LastSubscriber") == "Zoé 😀" and compte1().get("LastSubscriberDay"), "dernier abonné : nom et date écrits"); verifier("liste complète" in JOURNAL.read_text(encoding="utf-8"), "dernier abonné : source notée dans le journal")
+avant = x.jour[0]; nombre[0] += 1; time.sleep(8); verifier(avant is not None and x.jour[0] == avant + 1, f"l'extension reçoit l'évolution du jour : {avant} puis {x.jour[0]}"); photo("07e_dernier_sans_nom"); verifier(compte1().get("LastGain") == 1, "hausse sans nom : retenue")
+x.dernier = {**x.dernier, "last": "Tom", "lastAt": int(time.time() * 1000)}; time.sleep(8); photo("07f_dernier_repere"); verifier(compte1().get("LastSubscriber") == "Tom", "nouveau nom affiché"); x.dernier = {}
 # Fenêtre « Liens OBS » : chaque bouton copie son lien.
 clic(243, 515); D = U.FindWindowW("SublyCountDialog", None); verifier(bool(D), "la fenêtre Liens OBS s'ouvre")
 for i in range(2):

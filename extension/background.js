@@ -10,7 +10,7 @@ const BASE = 'http://127.0.0.1:18765';
 const POLL_MS = 1000;
 const CHANNEL_RE = /\/channel\/(UC[A-Za-z0-9_-]{20,30})(?:\/|$)/;
 const VERSION = chrome.runtime.getManifest().version;
-const CODE = '2.21.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
+const CODE = '2.22.0';     // version de ce fichier : le navigateur peut garder l'ancien après une mise à jour
 
 let port = null;
 let attempt = 0;
@@ -40,16 +40,16 @@ const get = async k => { try { return await chrome.storage.local.get(k); } catch
 const online = () => navigator.onLine !== false;
 const hello = () => post({ type: 'hello', v: VERSION, browser: browserName(), online: online() });
 
-let shownStatus = '', statusAt = 0;
+let shownStatus = '', statusAt = 0, appVersion = '';
 // Écrit seulement quand quelque chose change, ou toutes les 10 secondes.
 async function publishStatus() {
-  const now = JSON.stringify([port ? appOnline : null, hostError, Object.entries(view).map(([c, v]) => [c, v.state, v.count, v.app, v.slot, v.hidden])]);
+  const now = JSON.stringify([port ? appOnline : null, hostError, Object.entries(view).map(([c, v]) => [c, v.state, v.count, v.app, v.slot, v.hidden, v.day, recent[c]?.name, recent[c]?.at, recent[c]?.rise]), appVersion]);
   if (now === shownStatus && clock() - statusAt < 10000) return;
   shownStatus = now; statusAt = clock();
   await store({ ui: {
     native: port ? (appOnline ? 'ok' : 'app_offline') : 'host_missing',
-    hostError, version: VERSION, updated: Date.now(),
-    channels: Object.entries(view).map(([channel, v]) => ({ channel, ...v, at: v.at - skew }))
+    hostError, version: VERSION, app: appVersion, updated: Date.now(),
+    channels: Object.entries(view).map(([channel, v]) => ({ channel, ...v, at: v.at - skew, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, rise: recent[channel]?.rise || 0, gain: recent[channel]?.gain || 0 }))
   } });
 }
 
@@ -113,6 +113,7 @@ async function onHostMessage(m) {
   if(session&&session!==appSession){appSession=session;for(const o of [dockAt,closedAt])for(const k of Object.keys(o))delete o[k];setTimeout(poll,0);}
   if (m.state === 'closing') { rest(); return; }
   if (m.state !== 'app_offline') offlineSince = 0; else if (!offlineSince) offlineSince = clock(); else if (clock() - offlineSince > 10000) { rest(); return; }
+  if (/^[\d.]{1,20}$/.test(m.app || '')) appVersion = m.app;
   const wasOnline=appOnline;appOnline = m.state !== 'app_offline' && m.state !== 'closing';
   if(!wasOnline&&appOnline&&embedRequests.length)setTimeout(poll,0); // logiciel ouvert : pages préparées sans attendre
   if (m.channel && /^UC[A-Za-z0-9_-]{20,30}$/.test(m.channel)) {
@@ -123,7 +124,7 @@ async function onHostMessage(m) {
       if (known[m.channel]) { delete known[m.channel]; await store({ known }); }
     } else if (m.state === 'ok') delete cooldown[m.channel]; // reconnecté : lecture immédiate
     if (view[m.channel]) view[m.channel].app = m.state;
-    if (view[m.channel] && Number.isInteger(m.slot) && m.slot >= 0) view[m.channel].slot = m.slot;
+    if (view[m.channel] && Number.isInteger(m.slot) && m.slot >= 0) { view[m.channel].slot = m.slot; view[m.channel].day = Number.isInteger(m.day) ? m.day : undefined; }
   }
   // Mise à jour automatique : le logiciel a copié une version plus récente dans le dossier de l'extension.
   if (m.extLatest && newer(m.extLatest, VERSION)) {
@@ -286,25 +287,29 @@ async function isolateZoom(tabId){
  }catch{} // A closing tab must not block another counter.
 }
 // ---------- Dernier abonné public ----------
-// Lu au démarrage, après chaque hausse du compteur, puis toutes les 30 minutes. Une seule lecture à la fois.
-const recent={};           // chaîne -> { name, at, note, names }
+// Lu au démarrage, plusieurs fois après chaque hausse du compteur (YouTube publie le nom avec du retard), puis toutes les 10 minutes. Une seule lecture à la fois.
+const recent={};           // chaîne -> { name, at, day, note, names, full }
 const recentPlan={};       // chaîne -> dates des prochaines lectures
 const recentSeen={};       // chaîne -> dernier nombre vu
 const scratch=new Set();   // onglets de lecture, fermés aussitôt
-let recentBusy=false,recentReady=null;
-const loadRecent=()=>recentReady||=(async()=>{const {recent:saved={}}=await get('recent');for(const [k,v] of Object.entries(saved))if(!recent[k])recent[k]=v;
+let recentBusy=false,recentReady=null,tabMode=false,frameFails=0;
+const loadRecent=()=>recentReady||=(async()=>{const {recent:saved={}}=await get('recent');for(const [k,v] of Object.entries(saved))recent[k]={...v,...recent[k]};
  try{const {scratch:left=[]}=await chrome.storage.session.get('scratch');for(const id of left)chrome.tabs.remove(id).catch(()=>{});}catch{}})();
 function planRecent(channel,count){
  const n=Number(count),before=recentSeen[channel],now=clock();recentSeen[channel]=n;
  if(before===undefined)recentPlan[channel]=[now+8000];
- else if(n>before)recentPlan[channel]=[5000,40000,150000,600000].map(d=>now+d);
+ // Une lecture déjà prévue très bientôt reste : une rafale d'abonnés ne la repousse pas sans fin.
+ else if(n>before){recent[channel]={...recent[channel],rise:Date.now(),gain:n-before};const soon=(recentPlan[channel]||[]).filter(t=>t<=now+5000).slice(0,1);recentPlan[channel]=[...soon,...(soon.length?[]:[5000]),25000,60000,150000,300000,600000,1200000].map(d=>d<1e10?now+d:d);}
 }
-// Un nom absent de la lecture précédente est le dernier arrivé. Sinon le dernier connu reste.
-function pickRecent(old,names,now){
+// Liste complète : le dernier est celui de la date la plus récente. Le même jour, un nom absent de la lecture d'avant est le dernier arrivé, sinon l'ordre de YouTube.
+// Carte seule, sans date : un nom jamais vu est le dernier arrivé, sinon le dernier connu reste.
+function pickRecent(old,found,now){
+ const full=!!found.rows,rows=full?found.rows:(found.names||[]).map(name=>({name,day:0})),names=rows.map(r=>r.name),keepOld=old&&old.full||!full;
  if(!names.length)return {...old,name:old?.name||'',at:old?.at||0,names:old?.names||[],note:old?.name?'ok':'vide'};
- const fresh=old&&old.names&&old.names.length?names.find(n=>!old.names.includes(n)):null;
- const keep=old&&old.name&&names.includes(old.name);
- return {name:fresh||(keep?old.name:names[0]),at:fresh?now:keep?old.at||0:0,names:names.slice(0,30),note:'ok'};
+ const {rise=0,gain=0}=old||{},day=Math.max(...rows.map(r=>r.day)),top=rows.filter(r=>r.day===day).map(r=>r.name),known=keepOld&&old?.names?.length?old.names:null;
+ const fresh=known&&top.find(n=>!known.includes(n)),keep=keepOld&&old?.name&&(full?top.includes(old.name):old.full||names.includes(old.name));
+ const name=fresh||(keep?old.name:top[0]),same=name===old?.name;
+ return {name,at:fresh?now:same?old.at||0:0,day:full?day:same?old.day||0:0,names:full?names.slice(0,100):[...new Set([...names,...(old?.full?old.names:[])])].slice(0,130),full:full||!!old?.full,rise,gain,note:full?'liste':'carte'};
 }
 async function readInTab(channel){
  let id=null;const url='https://studio.youtube.com/channel/'+channel;
@@ -319,24 +324,25 @@ async function readInTab(channel){
 }
 async function runRecent(tabId,channel){
  await chrome.scripting.executeScript({target:{tabId},files:['recent.js']});
- const [out]=await deadline(chrome.scripting.executeScript({target:{tabId},args:[channel],func:c=>globalThis.sublycountReadRecent(c)}),35000);
+ const [out]=await deadline(chrome.scripting.executeScript({target:{tabId},args:[channel],func:c=>globalThis.sublycountReadRecent(c)}),60000);
  return out&&out.result||{error:'introuvable'};
 }
 async function checkRecent(){
  if(recentBusy||!appOnline)return;const now=clock();
  const channel=Object.keys(recentPlan).find(c=>embedRequests.some(e=>e.channel===c)&&recentPlan[c].some(t=>t<=now));if(!channel)return;
- recentBusy=true;recentPlan[channel]=recentPlan[channel].filter(t=>t>now);
+ recentBusy=true;recentPlan[channel]=recentPlan[channel].filter(t=>t>now+(tabMode?45000:0)); // un onglet s'ouvre moins souvent qu'un cadre
  try{
   await loadRecent();const records=await dockedRecords(),request=embedRequests.find(e=>e.channel===channel),record=records[channel+':'+request.slot];
   let out={error:'cadre'};
-  const {recentTab}=await get('recentTab');
-  if(record&&recentTab!==VERSION)out=await runRecent(record.tabId,channel);
+  const {recentTab=0}=await get('recentTab');tabMode=!record||clock()-recentTab<21600000;
+  if(!tabMode)out=await runRecent(record.tabId,channel);
   // Si YouTube refuse le cadre, un onglet en arrière-plan prend le relais quelques secondes.
-  if(out.error==='cadre'){if(record)await store({recentTab:VERSION});out=await readInTab(channel);}
-  if(out.names){const old=recent[channel],next=pickRecent(old,out.names,Date.now());recent[channel]=next;if(next.name!==old?.name&&next.at)recentPlan[channel]=[];await store({recent});}
+  // Deux refus de suite : l'onglet sert pendant 6 heures, puis le cadre est réessayé.
+  if(out.error==='cadre'){if(record&&!tabMode&&++frameFails>1){frameFails=0;await store({recentTab:clock()});}out=await readInTab(channel);}else frameFails=0;
+  if(out.names||out.rows){const old=recent[channel],next=pickRecent(old,out,Date.now());recent[channel]=next;if(next.name!==old?.name&&next.at)recentPlan[channel]=recentPlan[channel].slice(-1);await store({recent});} // nom trouvé : une seule vérification de plus
   else if(out.error!=='occupe')recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};
  }catch(e){hostError='Abonnés récents : '+String(e.message||e);recent[channel]={...recent[channel],note:recent[channel]?.name?'ok':'introuvable'};}
- finally{recentBusy=false;if(!recentPlan[channel].length)recentPlan[channel]=[clock()+1800000];}
+ finally{recentBusy=false;if(!recentPlan[channel].length)recentPlan[channel]=[clock()+(tabMode?1800000:600000)];}
 }
 
 // ---------- Lecture des onglets Studio ----------
@@ -453,7 +459,7 @@ async function handleTab(tab) {
   view[channel] = { ...view[channel], state: 'ok', tabId:tab.id, count: shown, at: clock(), hidden: !!out.hidden, embedStatus };
   planRecent(channel, shown);
   if (saved[channel] !== shown) { saved[channel] = shown; const { counts = {} } = await get('counts'); await store({ counts: { ...counts, [channel]: shown } }); }
-  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, online: online(),v:VERSION,embedStatus, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, lastNote: recent[channel]?.note || 'recherche' });
+  if (port) post({ type: 'count', channel, count: shown, url, hidden: !!out.hidden, online: online(),v:VERSION,embedStatus, last: recent[channel]?.name || '', lastAt: recent[channel]?.at || 0, lastDay: recent[channel]?.day || 0, lastNote: recent[channel]?.note || 'recherche' });
   else await legacySend(channel, shown,url,embedStatus);
 }
 

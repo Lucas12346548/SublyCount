@@ -8,6 +8,18 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.51.0
+### Améliorations
+- Dernier abonné : le logiciel lit la liste complète de YouTube Studio, avec la date de chaque abonné, et prend le plus récent.
+- Dernier abonné : la case change à chaque nouvel abonné. Elle affiche "Nouvel abonné" avec l'heure, puis le nom si YouTube le donne.
+### Corrections de bugs
+- Dernier abonné : un ancien nom pouvait rester affiché ou revenir à la place du plus récent.
+- Abonnés à la suite : la lecture du nom était repoussée tant que des abonnés arrivaient.
+- Fenêtre de l'extension : un clic sur un bouton pouvait se perdre si un nouveau nombre arrivait au même moment.
+### Interface
+- Fenêtre de l'extension : refaite dans le style du logiciel, noir et rouge, avec le logo, des cartes et des boutons arrondis.
+- Infos utiles : la fenêtre de l'extension montre l'évolution du jour et le dernier abonné de chaque chaîne.
+
 ## Version 1.50.0
 ### Interface
 - Fenêtre « Liens OBS » : refaite avec des cartes et des champs arrondis, les réglages OBS en haut et le nombre d'abonnés à côté de chaque lien.

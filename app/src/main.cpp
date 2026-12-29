@@ -4,12 +4,12 @@
 #include "update.h"
 #include "notes.h"
 #include <commdlg.h>
-#define EXTENSION "2.21.0"
+#define EXTENSION "2.22.0"
 enum View { Counter, Preview, Settings };
 enum { WM_LIVE = WM_APP + 1, WM_TRAY, WM_SHOWME, WM_UPDATE, WM_READY, TickTimer = 1, FrameTimer, CloseTimer, TrimTimer, UpdateTimer, StartTimer, WakeTimer, NotesTimer };
 enum Id { Slot0 = 1, Slot1, Disconnect, Connect, Install, ShowPreview, ObsLinks, UsefulLinks, Update, OpenSettings, AutoStart, Broadcast, Help, More, Extension, NewVersion, History, Reopen0 = 40, Reopen1, Ok = 60, Cancel, Alt, Copy0 = 70, Open0 = 80 };
 
-struct Source { HWND host = nullptr, win = nullptr; LONG_PTR style = 0; bool external = false, adopted = false, own = false, detached = false, leaving = false; i64 live = 0, opened = 0, launched = 0, tried = 0, shown = 0, again = 0; int tries = 0; Str browser, profile, error, log, last, lastNote; i64 lastAt = 0; };
+struct Source { HWND host = nullptr, win = nullptr; LONG_PTR style = 0; bool external = false, adopted = false, own = false, detached = false, leaving = false; i64 live = 0, opened = 0, launched = 0, tried = 0, shown = 0, again = 0; int tries = 0; Str browser, profile, error, log, last, lastNote; i64 lastDay = 0, gainAt = 0, gain = 0, lastAt = 0; };
 struct App {
  HWND h = nullptr; Screen ui; NotesPanel notes; bool notesDue = false; CRITICAL_SECTION lock; Link link; Server server; SourceFilter filter[2]; struct { i64 n = -1, at = 0; } ext[2];
  Source src[2]; DayCount day[2]; Json session; View view = Counter; int slot = 0; bool autoStart = true, paused = false, closing = false, serverOk = false, prompting = false, saveSession = false; bool linked = false; int closeStep = 0; i64 started = 0, woke = 0; bool timed[2] = {}; bool opening = false; i64 hurry = 0; HANDLE wake = nullptr; Str version; UINT taskbar = 0;
@@ -25,7 +25,7 @@ static void Log(int i, const Str& t) {
 static Json& Saved(int i) { Json& s = A.session["Sources"]; s.type = Json::Array; while (s.a.size() < 2) s.a.push_back(Json::Map()); return s.a[i]; }
 static void SaveSession() {
  A.session["AutoStart"] = Json::Flag(A.autoStart); A.session["ObsPaused"] = Json::Flag(A.paused); A.session["Shown"] = Json::Num(A.slot);
- for (int i = 0; i < 2; i++) { Json& j = Saved(i); j["External"] = Json::Flag(A.src[i].external); j["BrowserExecutable"] = Json::Text(A.src[i].browser); j["ChromeProfile"] = Json::Text(A.src[i].profile); j["LastSubscriber"] = Json::Text(A.src[i].last); j["LastSubscriberAt"] = Json::Num(A.src[i].lastAt); j["LastCount"] = Json::Text(A.src[i].external && A.day[i].last >= 0 ? std::to_string(A.day[i].last) : ""); }
+ for (int i = 0; i < 2; i++) { Json& j = Saved(i); j["External"] = Json::Flag(A.src[i].external); j["BrowserExecutable"] = Json::Text(A.src[i].browser); j["ChromeProfile"] = Json::Text(A.src[i].profile); j["LastSubscriber"] = Json::Text(A.src[i].last); j["LastSubscriberAt"] = Json::Num(A.src[i].lastAt); j["LastSubscriberDay"] = Json::Num(A.src[i].lastDay); j["LastGainAt"] = Json::Num(A.src[i].gainAt); j["LastGain"] = Json::Num(A.src[i].gain); j["LastCount"] = Json::Text(A.src[i].external && A.day[i].last >= 0 ? std::to_string(A.day[i].last) : ""); }
  SaveJson(P().data + L"\\session-comptes.json", A.session); A.saveSession = false;
 }
 static void SaveDay() { Json j = Json::List(); for (auto& d : A.day) j.a.push_back(d.Save()); SaveJson(P().data + L"\\bilan-jour.json", j); }
@@ -33,7 +33,7 @@ static void SaveLink() { Json j; { Hold x; if (!A.link.dirty) return; A.link.dir
 static void LoadAll() {
  Json j; if (LoadJson(P().data + L"\\extension.json", j)) A.link.Load(j);
  if (LoadJson(P().data + L"\\bilan-jour.json", j)) for (size_t i = 0; i < 2 && i < j.a.size(); i++) A.day[i].Load(j.a[i]);
- if (LoadJson(P().data + L"\\session-comptes.json", A.session)) { A.notesDue = true; A.autoStart = A.session.GetBool("AutoStart", true); A.paused = A.session.GetBool("ObsPaused"); A.slot = A.session.GetInt("Shown") == 1; for (int i = 0; i < 2; i++) { Json& s = Saved(i); A.src[i].external = s.GetBool("External"); A.src[i].browser = s.GetText("BrowserExecutable"); A.src[i].profile = s.GetText("ChromeProfile"); A.src[i].last = CleanName(s.GetText("LastSubscriber")); A.src[i].lastAt = s.GetInt("LastSubscriberAt"); } }
+ if (LoadJson(P().data + L"\\session-comptes.json", A.session)) { A.notesDue = true; A.autoStart = A.session.GetBool("AutoStart", true); A.paused = A.session.GetBool("ObsPaused"); A.slot = A.session.GetInt("Shown") == 1; for (int i = 0; i < 2; i++) { Json& s = Saved(i); A.src[i].external = s.GetBool("External"); A.src[i].browser = s.GetText("BrowserExecutable"); A.src[i].profile = s.GetText("ChromeProfile"); A.src[i].last = CleanName(s.GetText("LastSubscriber")); A.src[i].lastAt = s.GetInt("LastSubscriberAt"); A.src[i].lastDay = s.GetInt("LastSubscriberDay"); A.src[i].gainAt = s.GetInt("LastGainAt"); A.src[i].gain = s.GetInt("LastGain"); } }
  else { A.session = Json::Map(); A.session["NotesSeen"] = Json::Text(APP_VERSION); A.saveSession = true; } // première installation : aucune mise à jour à présenter
  for (int i = 0; i < 2; i++) if (A.src[i].external) A.link.token[i] = RandomHex(16);
 }
@@ -103,6 +103,7 @@ static Str SettingState(int i) {
  Source& s = A.src[i]; if (!s.external) return "Pas encore connecté."; if (!s.error.empty()) return s.error; if (Expired(i)) return "Session Google expirée. Ouvre la page pour te reconnecter."; if (Offline()) return "Internet coupé. La lecture reprend toute seule."; if (Fresh(i)) return (s.adopted ? "Tout va bien. Dernière lecture à " : "Nombre reçu, page pas encore affichée. Lecture à ") + Clock(Shown(s.live), true) + "."; return Late(i) ? "La page YouTube Studio n'est pas ouverte." : "Ouverture en cours…";
 }
 static Str Moment(i64 at) { SYSTEMTIME t = LocalOf(at), n = LocalOf(Wall()); char b[24]; snprintf(b, sizeof b, "le %02d/%02d", t.wDay, t.wMonth); return t.wDay == n.wDay && t.wMonth == n.wMonth && t.wYear == n.wYear ? "à " + Clock(at, false) : b; }
+static bool OnDay(i64 at, const Str& day) { SYSTEMTIME t = LocalOf(at); char b[16]; snprintf(b, sizeof b, "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); return day == b; }
 static void Refresh() {
  if (A.closing) return; RECT rc; GetClientRect(A.h, &rc); int w = rc.right, h = rc.bottom, m = 28, i = A.slot; if (w < 400) return;
  Source& s = A.src[i]; DayCount& d = A.day[i]; bool linked = s.external, live = linked && Fresh(i), has = linked && d.last >= 0, late = Late(i), signin = Expired(i), ask = (!linked || late || signin) && !s.leaving, quiet = Silent();
@@ -115,8 +116,9 @@ static void Refresh() {
    int cards = bottom - 100, end = cards - (ask ? 74 : 16), gap = 14, cw = (w - m * 2 - gap * 2) / 3; v.push_back({Number, Rc(m, top - 4, w - m * 2, std::max(80, end - top - 30)), "", (int)A.ui.number.to}); v.push_back(Txt(m, end - 32, w - m * 2, 26, Str("abonnés · ") + (s.live ? "total exact de YouTube Studio" + Str(live ? " · lu à " : " · dernière lecture à ") + Clock(Shown(s.live), true) : linked && !late && !signin ? "dernier nombre connu · mise à jour en cours…" : "dernier nombre connu"), 15, Muted, Center));
    i64 x = d.ChangeOn(day), gained = d.day == day ? d.gained : 0; Item a{Stat, Rc(m, cards, cw, 100), "Évolution du jour\n" + Str(x > 0 ? "+" : x < 0 ? "−" : "") + Grouped(std::llabs(x)) + "\n" + (d.day != day ? Str("en attente de la première lecture") : d.from ? "depuis " + Clock(d.from, false) : "")}; a.color = x > 0 ? Green : x < 0 ? Amber : Text; v.push_back(a);
    Item b{Stat, Rc(m + cw + gap, cards, cw, 100), "Nouveaux abonnés du jour\n" + Grouped(gained) + "\ndétectés en direct"}; b.color = gained ? Red : Text; v.push_back(b);
-   Str when = s.last.empty() ? (s.lastNote == "vide" ? "aucun abonné public récent" : s.lastNote == "introuvable" ? "liste introuvable dans YouTube Studio" : "recherche dans YouTube Studio…") : s.lastAt ? "repéré " + Moment(s.lastAt) : "abonnements publics seulement";
-   Item l{Stat, Rc(m + (cw + gap) * 2, cards, w - m * 2 - (cw + gap) * 2, 100), "Dernier abonné public\n" + (s.last.empty() ? Str("–") : s.last) + "\n" + when}; l.color = s.last.empty() ? Muted : Text; v.push_back(l);
+   Str when = s.last.empty() ? (s.lastNote == "vide" ? "aucun abonné public récent" : s.lastNote == "introuvable" ? "liste introuvable dans YouTube Studio" : "recherche dans YouTube Studio…") : s.lastAt && OnDay(s.lastAt, day) ? "repéré " + Moment(s.lastAt) : s.lastDay ? OnDay(s.lastDay, day) ? Str("abonné aujourd'hui") : "abonné " + Moment(s.lastDay) : s.lastAt ? "repéré " + Moment(s.lastAt) : "abonnements publics seulement";
+   bool unnamed = s.gainAt > s.lastAt && OnDay(s.gainAt, day); if (unnamed) when = "+" + Grouped(s.gain) + " " + Moment(s.gainAt) + (Wall() - s.gainAt < 180000 ? ", nom en recherche…" : ", nom non public"); /* le compteur a monté après ce nom */
+   Item l{Stat, Rc(m + (cw + gap) * 2, cards, w - m * 2 - (cw + gap) * 2, 100), "Dernier abonné\n" + (unnamed ? Str(s.gain > 1 ? "Nouveaux abonnés" : "Nouvel abonné") : s.last.empty() ? Str("–") : s.last) + "\n" + when}; l.color = unnamed || !s.last.empty() ? Text : Muted; v.push_back(l);
    if (ask) { int two = quiet ? 90 : 0; v.push_back(Btn(Connect, w / 2 - 150 - two, cards - 62, 300, 48, signin ? "Me reconnecter à Google" : "Rouvrir YouTube Studio", Primary)); if (quiet) v.push_back(Btn(Install, w / 2 + 76, cards - 56, 180, 36, "Installer l'extension")); }
   } else {
    int y = (top + bottom) / 2 - 110; v.push_back(Txt(m, y, w - m * 2, 44, linked ? "En attente du compteur" : "Connecte ta chaîne YouTube", 30, Text, Bold | Center)); v.push_back(Txt(m + 20, y + 52, w - m * 2 - 40, 44, linked ? "Le nombre s'affiche dès que ta page Studio est ouverte." : "Le logiciel utilise ton navigateur, là où tu es déjà connecté. Aucun mot de passe demandé.", 15, Muted, Center | Wrap));
@@ -139,7 +141,7 @@ static void Refresh() {
 static void SetView(View v) { bool left = A.view == Preview && v != Preview; A.view = v; Refresh(); if (left) SetTimer(A.h, TrimTimer, 1500, nullptr); } // aperçu fermé : la mémoire est rendue à Windows
 
 // ---------------------------------------------------------------- comptes
-static void Link1(int i, const Str& channel, const Str& url) { Source& s = A.src[i]; if (!channel.empty() && A.day[i].channel != channel) { A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); SaveDay(); } /* autre chaîne : son nombre n'est pas encore connu */ s.external = true; s.detached = false; s.error.clear(); s.live = 0; s.last.clear(); s.lastNote.clear(); s.lastAt = 0; { Hold x; if (!channel.empty()) A.link.Assign(channel, i, url); else A.link.Forget(i); A.link.token[i] = RandomHex(16); A.link.embed[i].clear(); A.link.expired[i] = false; A.filter[i].Reset(); A.ext[i] = {}; } s.tries = 0; s.again = 0; A.started = Now(); SaveLink(); SaveSession(); Publish(); }
+static void Link1(int i, const Str& channel, const Str& url) { Source& s = A.src[i]; if (!channel.empty() && A.day[i].channel != channel) { A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); SaveDay(); } /* autre chaîne : son nombre n'est pas encore connu */ s.external = true; s.detached = false; s.error.clear(); s.live = 0; s.last.clear(); s.lastNote.clear(); s.lastAt = s.lastDay = s.gainAt = s.gain = 0; { Hold x; if (!channel.empty()) A.link.Assign(channel, i, url); else A.link.Forget(i); A.link.token[i] = RandomHex(16); A.link.embed[i].clear(); A.link.expired[i] = false; A.filter[i].Reset(); A.ext[i] = {}; } s.tries = 0; s.again = 0; A.started = Now(); SaveLink(); SaveSession(); Publish(); }
 static void ConnectDialog(int i) {
  std::vector<Profile> list = FindProfiles(true); if (list.empty()) { MessageBoxW(A.h, L"Aucun navigateur compatible trouvé sur ce PC. Installe Brave, Chrome, Edge, Opera ou Vivaldi, ouvre-le une fois, puis réessaie.", L"SublyCount", MB_ICONINFORMATION); return; }
  Dialog d; d.Create(A.h, "Connecter le compte " + std::to_string(i + 1), 560, 330); std::vector<Item> v = {Txt(28, 24, 504, 24, "Navigateur où tu es déjà connecté à YouTube"), Txt(28, 108, 504, 24, "Lien ou identifiant de ta chaîne (commence par UC)"), Txt(28, 172, 504, 56, "Tu le trouves dans l'adresse de YouTube Studio. Tu peux laisser vide : ouvre alors le compteur d'abonnés dans Studio et le logiciel reconnaîtra la chaîne.", 13, Muted, Wrap), Btn(Ok, 28, 246, 200, 50, "Connecter", Primary), Btn(Cancel, 242, 253, 120, 36, "Annuler")}; d.Put(v);
@@ -153,7 +155,7 @@ static HWND leavingWindow[2];
 static void DisconnectAccount(int i) {
  Source& s = A.src[i]; if (s.leaving || MessageBoxW(A.h, W("Déconnecter le compte " + std::to_string(i + 1) + " du logiciel ? Tu restes connecté à YouTube dans ton navigateur.").c_str(), L"Déconnecter", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
  { Hold x; Str c = A.link.ChannelOf(i); A.link.token[i].clear(); A.link.embed[i].clear(); A.link.Forget(i); if (!c.empty() && A.link.SlotOf(c) < 0) A.link.Ignore(c, false); A.filter[i].Reset(); A.ext[i] = {}; }
- leavingWindow[i] = s.adopted && s.own ? s.win : nullptr; s.external = false; s.detached = true; s.leaving = true; s.live = 0; s.opened = Now(); s.browser.clear(); s.profile.clear(); s.last.clear(); s.lastNote.clear(); s.lastAt = 0; Saved(i) = Json::Map(); A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); if (A.view == Preview) A.view = Counter; SaveLink(); SaveDay(); SaveSession(); Publish(); Refresh();
+ leavingWindow[i] = s.adopted && s.own ? s.win : nullptr; s.external = false; s.detached = true; s.leaving = true; s.live = 0; s.opened = Now(); s.browser.clear(); s.profile.clear(); s.last.clear(); s.lastNote.clear(); s.lastAt = s.lastDay = s.gainAt = s.gain = 0; Saved(i) = Json::Map(); A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); if (A.view == Preview) A.view = Counter; SaveLink(); SaveDay(); SaveSession(); Publish(); Refresh();
 }
 static void AskChannel() {
  Link::Pending p; { Hold x; bool any = false; for (auto& q : A.link.pending) if (!q.prompted) { q.prompted = true; p = q; any = true; break; } if (!any) return; } A.prompting = true; ShowWindow(A.h, IsIconic(A.h) ? SW_RESTORE : SW_SHOW);
@@ -229,12 +231,13 @@ static void ReadLive() {
  if (A.closing) return; bool changed = false;
  for (int i = 0; i < 2; i++) {
   Link::Recent r; { Hold x; r = A.link.recent[i]; } Source& s = A.src[i];
-  if (s.external && !r.note.empty()) { s.lastNote = r.note; if (!r.name.empty() && (r.name != s.last || r.at != s.lastAt)) { s.last = r.name; s.lastAt = r.at; A.saveSession = true; } else if (r.name.empty() && r.note == "introuvable") Log(i, "Abonnés récents introuvables dans YouTube Studio"); }
+  if (s.external && !r.note.empty()) { if (r.note != s.lastNote && (r.note == "liste" || r.note == "carte")) Log(i, r.note == "liste" ? "Dernier abonné : lu dans la liste complète, avec les dates" : "Dernier abonné : lu dans la carte, liste complète non trouvée"); s.lastNote = r.note; if (!r.name.empty() && (r.name != s.last || r.at != s.lastAt || r.day != s.lastDay)) { s.last = r.name; s.lastAt = r.at; s.lastDay = r.day; A.saveSession = true; } else if (r.name.empty() && r.note == "introuvable") Log(i, "Abonnés récents introuvables dans YouTube Studio"); }
   i64 n, at; Str ch, note; { Hold x; n = A.ext[i].n; at = A.ext[i].at; ch = A.link.ChannelOf(i); note = A.link.embed[i]; } if (!A.src[i].external || n < 0 || at <= A.src[i].shown) continue;
   if (!A.timed[i]) { A.timed[i] = true; char b[48]; i64 ms = at - A.started; snprintf(b, sizeof b, "Premier nombre reçu en %d,%d s", (int)(ms / 1000), (int)(ms / 100 % 10)); Log(i, b); }
   A.src[i].shown = A.src[i].live = at; A.src[i].tries = 0; A.src[i].again = 0; i64 before = A.day[i].last; bool same = A.day[i].channel == ch; if (!note.compare(0, 9, "Chiffres ")) Log(i, note);
-  if (A.day[i].Feed(ch, n, Wall(), Today())) { changed = true; Log(i, "Nombre " + std::to_string(before) + " devient " + std::to_string(n)); if (i == A.slot) { if (same && before >= 0 && A.view == Counter && IsWindowVisible(A.h) && !IsIconic(A.h)) { A.ui.number.Animate(n); SetTimer(A.h, FrameTimer, 15, nullptr); } else A.ui.number.Show(n); } }
+  if (A.day[i].Feed(ch, n, Wall(), Today())) { changed = true; if (!same) { A.src[i].last.clear(); A.src[i].lastAt = A.src[i].lastDay = A.src[i].gainAt = 0; } else if (before >= 0 && n > before) { A.src[i].gainAt = Wall(); A.src[i].gain = n - before; } Log(i, "Nombre " + std::to_string(before) + " devient " + std::to_string(n)); if (i == A.slot) { if (same && before >= 0 && A.view == Counter && IsWindowVisible(A.h) && !IsIconic(A.h)) { A.ui.number.Animate(n); SetTimer(A.h, FrameTimer, 15, nullptr); } else A.ui.number.Show(n); } }
  }
+ { Str day = Today(); Hold x; for (int i = 0; i < 2; i++) A.link.today[i] = A.day[i].ChangeOn(day); }
  if (changed) { SaveDay(); A.saveSession = true; Publish(); } Refresh();
 }
 // Un navigateur ouvert a une fenêtre de messages cachée. Elle existe quelques centaines de millisecondes après son lancement.
