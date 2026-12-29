@@ -75,13 +75,15 @@ jobs:
         run: ./installer/tester_windows.ps1 -Installateur (Get-Item dist/SublyCount-*.exe).FullName
       - name: Fonctions, puis recherche de bugs
         env: { PYTHONUTF8: 1 }
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
           pip install pillow
           Start-Process (Get-Item dist/SublyCount-*.exe).FullName -ArgumentList '/S' -Wait
           $d = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\sublycount).InstallLocation
           python essais/fonctions.py $d
           if ($LASTEXITCODE) { throw 'fonctions' }
+          python essais/ecrans.py $d
+          if ($LASTEXITCODE) { throw 'ecrans' }
           python essais/robustesse.py $d
           if ($LASTEXITCODE) { throw 'robustesse' }
       - uses: actions/upload-artifact@v4

@@ -3,7 +3,6 @@
 #pragma code_page(65001)
 1 ICON "sublycount.ico"
 #ifdef MAIN
-2 RCDATA "logo44.bin"
 3 RCDATA "../../CHANGEMENTS.md"
 4 RCDATA "notes.bin"
 1 RT_MANIFEST "app.manifest"

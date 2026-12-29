@@ -5,6 +5,7 @@
 #include "notes.h"
 #include <commdlg.h>
 #define EXTENSION "2.22.0"
+enum { MinW = 380, MinH = 400, FullW = 860, FullH = 560, EaseW = 1180, EaseH = 720, TallW = 620, TallH = 1000 }; // tailles de la fenêtre, en unités : la plus petite, celle du premier lancement, celles où tout commence à grandir, en largeur puis en hauteur
 enum View { Counter, Preview, Settings };
 enum { WM_LIVE = WM_APP + 1, WM_TRAY, WM_SHOWME, WM_UPDATE, WM_READY, TickTimer = 1, FrameTimer, CloseTimer, TrimTimer, UpdateTimer, StartTimer, WakeTimer, NotesTimer };
 enum Id { Slot0 = 1, Slot1, Disconnect, Connect, Install, ShowPreview, ObsLinks, UsefulLinks, Update, OpenSettings, AutoStart, Broadcast, Help, More, Extension, NewVersion, History, Reopen0 = 40, Reopen1, Ok = 60, Cancel, Alt, Copy0 = 70, Open0 = 80, Pick0 = 100 };
@@ -63,7 +64,7 @@ static BOOL CALLBACK FindMarked(HWND h, LPARAM p) {
  if (t.compare(0, s->token.size() + 13, "[SUBLYCOUNT:" + s->token + "]") || !BrowserWindow(h)) return TRUE;
  if (s->all) { PostMessageW(h, WM_CLOSE, 0, 0); return TRUE; } s->found = h; return FALSE;
 }
-static void Place(int i) { Source& s = A.src[i]; if (!s.adopted || !IsWindow(s.win)) return; RECT r; GetClientRect(s.host, &r); int side = 0, bar = 0; if (s.own) { HDC d = GetDC(s.host); int dpi = GetDeviceCaps(d, LOGPIXELSX); ReleaseDC(s.host, d); side = MulDiv(7, dpi, 96); bar = MulDiv(30, dpi, 96); } MoveWindow(s.win, -side, -bar, r.right + side * 2, r.bottom + bar + side, TRUE); }
+static void Place(int i) { Source& s = A.src[i]; if (!s.adopted || !IsWindow(s.win)) return; RECT r; GetClientRect(s.host, &r); int side = 0, bar = 0; if (s.own) { int dpi = Dpi(s.host); side = MulDiv(7, dpi, 96); bar = MulDiv(30, dpi, 96); } MoveWindow(s.win, -side, -bar, r.right + side * 2, r.bottom + bar + side, TRUE); }
 static void Release(int i) {
  Source& s = A.src[i]; if (!s.adopted) return; s.adopted = false;
  if (IsWindow(s.win)) { SetParent(s.win, nullptr); SetWindowLongPtrW(s.win, GWL_STYLE, s.style); SetWindowPos(s.win, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE); MoveWindow(s.win, 80 + i * 50, 80 + i * 40, 1100, 760, TRUE); } s.win = nullptr;
@@ -97,7 +98,13 @@ static Str StateText(int i, COLORREF& c) {
  Source& s = A.src[i]; c = Amber; if (!s.external) { c = Muted; return "Non connecté"; } if (Expired(i)) return "Session Google expirée · reconnecte-toi dans l'aperçu"; if (Offline()) return "Internet coupé · reprise automatique"; if (s.again) return "Navigateur fermé · réouverture dans " + std::to_string(std::max<i64>(1, (s.again - Now() + 999) / 1000)) + " s"; if (Fresh(i)) { c = Green; return A.paused ? "Connecté · OBS en pause" : "Connecté · diffusé dans OBS"; }
  if (!Late(i)) return "Mise à jour en cours…"; if (Silent()) return "Navigateur fermé ou extension absente"; return ChannelOf(i).empty() ? "Ouvre le compteur d'abonnés dans YouTube Studio" : "En attente de la page du compteur…";
 }
-static void PlaceHosts(int w, int h) { for (int i = 0; i < 2; i++) { bool on = A.view == Preview && i == A.slot; RECT r; GetWindowRect(A.src[i].host, &r); int cw = on ? w - 56 : 804, ch = on ? h - 162 : 398, x = on ? 28 : w + 200 + i * (cw + 50), y = on ? 82 : 0; POINT p{r.left, r.top}; ScreenToClient(A.h, &p); if (p.x == x && p.y == y && r.right - r.left == cw && r.bottom - r.top == ch) continue; MoveWindow(A.src[i].host, x, y, cw, ch, TRUE); Place(i); } }
+// La page Studio prend la place libre. Cachée, elle attend loin à droite : agrandir la fenêtre ne la déplace plus.
+static void PlaceHosts(const RECT& room) { RECT d = Scale(room, A.ui.z); for (int i = 0; i < 2; i++) { bool on = A.view == Preview && i == A.slot; RECT r; GetWindowRect(A.src[i].host, &r); int cw = on ? d.right - d.left : 804, ch = on ? d.bottom - d.top : 398, x = on ? d.left : 12000 + i * 900, y = on ? d.top : 0; POINT p{r.left, r.top}; ScreenToClient(A.h, &p); if (p.x == x && p.y == y && r.right - r.left == cw && r.bottom - r.top == ch) continue; MoveWindow(A.src[i].host, x, y, cw, ch, TRUE); Place(i); } }
+// Échelle : celle de Windows, puis plus grande dès que la fenêtre a de la place, ou plus petite si l'écran n'en a pas assez. Pas de 5 % : le texte ne tremble pas pendant l'agrandissement.
+static void FitZoom() {
+ RECT rc; GetClientRect(A.h, &rc); if (rc.right < 60 || rc.bottom < 60) return; float dpi = Dpi(A.h) / 96.f, w = (float)rc.right, h = (float)rc.bottom, z = std::min(std::max({dpi, std::min(w / EaseW, h / EaseH), std::min(w / TallW, h / TallH)}), std::min(w / MinW, h / MinH)); z = std::max(.4f, std::floor(z * 20 + .01f) / 20);
+ if (z == A.ui.z) return; A.ui.z = Dialog::Zoom() = z; if (!Dialog::Current()) AllFonts().Clear(); InvalidateRect(A.h, nullptr, FALSE); if (A.notes.open) A.notes.Layout();
+}
 static bool Outdated() { Hold x; return Now() - A.link.seen < 30000 && !A.link.client.empty() && A.link.client != EXTENSION && Now() - A.started > 20000; }
 static Str SettingState(int i) {
  Source& s = A.src[i]; if (!s.external) return "Pas encore connecté."; if (!s.error.empty()) return s.error; if (Expired(i)) return "Session Google expirée. Ouvre la page pour te reconnecter."; if (Offline()) return "Internet coupé. La lecture reprend toute seule."; if (Fresh(i)) return (s.adopted ? "Tout va bien. Dernière lecture à " : "Nombre reçu, page pas encore affichée. Lecture à ") + Clock(Shown(s.live), true) + "."; return Late(i) ? "La page YouTube Studio n'est pas ouverte." : "Ouverture en cours…";
@@ -105,40 +112,65 @@ static Str SettingState(int i) {
 static Str Moment(i64 at) { SYSTEMTIME t = LocalOf(at), n = LocalOf(Wall()); char b[24]; snprintf(b, sizeof b, "le %02d/%02d", t.wDay, t.wMonth); return t.wDay == n.wDay && t.wMonth == n.wMonth && t.wYear == n.wYear ? "à " + Clock(at, false) : b; }
 static bool OnDay(i64 at, const Str& day) { SYSTEMTIME t = LocalOf(at); char b[16]; snprintf(b, sizeof b, "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); return day == b; }
 static void Refresh() {
- if (A.closing) return; RECT rc; GetClientRect(A.h, &rc); int w = rc.right, h = rc.bottom, m = 28, i = A.slot; if (w < 400) return;
+ if (A.closing || IsIconic(A.h)) return; FitZoom(); const SIZE size = A.ui.Room(); if (size.cx < 200 || size.cy < 200) return;
+ // slim : Déconnecter devient une croix. tiny : boutons du bas sur deux colonnes. under : l'état passe sous le titre.
+ const int w = size.cx, h = size.cy, m = w < 620 ? 16 : 28, i = A.slot; const bool slim = w < 780, tiny = w < 560;
  Source& s = A.src[i]; DayCount& d = A.day[i]; bool linked = s.external, live = linked && Fresh(i), has = linked && d.last >= 0, late = Late(i), signin = Expired(i), ask = (!linked || late || signin) && !s.leaving, quiet = Silent();
- std::vector<Item> v; v.reserve(24); Str day = Today(); COLORREF c; Str st = StateText(i, c); int right = w - m - (linked ? 142 : 0), left = right - 200 - m - 16, foot = h - m - 34, top = 82, bottom = foot - 18;
- v.push_back({Logo, Rc(m, 22, 44, 44)}); v.push_back(Txt(m + 56, 18, left - 56, 28, A.view == Settings ? "Réglages" : A.view == Preview && has ? Grouped(d.last) + " abonnés" : "SublyCount", 20, Text, Bold)); v.push_back(Txt(m + 56, 46, left - 56, 22, "● " + st, 13, c));
- v.push_back({Box, Rc(right - 200, 22, 200, 40), "", 14, Gray}); for (int k = 0; k < 2; k++) v.push_back(Btn(Slot0 + k, right - 197 + k * 97, 25, 97, 34, "Compte " + std::to_string(k + 1), k == i ? (int)Primary : 0)); // les deux comptes dans un même bloc
- if (linked && !s.leaving) v.push_back(Btn(Disconnect, w - m - 126, 22, 126, 40, "Déconnecter"));
+ std::vector<Item> v; v.reserve(32); Str day = Today(); COLORREF c; Str st = StateText(i, c); const bool out = linked && !s.leaving;
+ const int each = tiny ? 46 : 97, pair = each * 2 + 6, right = w - m - (linked ? slim ? 48 : 142 : 0), left = right - pair - m - 16; const bool under = left - 56 < 290; const int top = under ? 96 : 82;
+ // Boutons du bas : sur une ligne si la place suffit, sinon en grille.
+ struct Foot { int id; Str text; int width; unsigned look; }; std::vector<Foot> low = {{ShowPreview, A.view == Preview ? "Fermer l'aperçu" : "Aperçu Studio", 150, 0}, {ObsLinks, "Liens OBS", 110, 0}};
+ if (A.view == Settings) { low.push_back({Help, "Aide", 100, 0}); low.push_back({More, "Dépannage", 130, 0}); }
+ else { low.push_back({UsefulLinks, "Liens utiles", 110, 0}); if (Outdated()) low.push_back({Update, tiny ? "Mise à jour extension" : "Mettre à jour l'extension", 226, Primary}); else if (A.update.state == 2 || A.update.state == 5) low.push_back({NewVersion, A.update.state == 5 ? "Téléchargement " + std::to_string(A.update.percent) + " %" : "Installer la " + VersionName(A.update.found), 226, Primary}); }
+ low.push_back({OpenSettings, A.view == Settings ? "Retour au compteur" : "Réglages", 170, 0});
+ const int count = (int)low.size(); int sum = m * 2 + (count - 1) * 10; for (auto& f : low) sum += f.width; const bool line1 = sum <= w + 4; const int per = line1 ? count : tiny ? 2 : count > 4 ? 3 : count, lines = (count + per - 1) / per, foot = h - m - lines * 34 - (lines - 1) * 8, bottom = foot - (tiny ? 12 : 18);
+ v.push_back({Logo, Rc(m, 22, 44, 44)}); v.push_back(Txt(m + 56, under ? 22 : 18, left - 56, under ? 44 : 28, A.view == Settings ? "Réglages" : A.view == Preview && has ? Grouped(d.last) + " abonnés" : "SublyCount", tiny ? 18 : 20, Text, Bold)); v.push_back(under ? Txt(m, 70, w - m * 2, 22, "● " + st, 13, c) : Txt(m + 56, 46, left - 56, 22, "● " + st, 13, c));
+ v.push_back({Box, Rc(right - pair, 22, pair, 40), "", 14, Gray}); for (int k = 0; k < 2; k++) v.push_back(Btn(Slot0 + k, right - pair + 3 + k * each, 25, each, 34, (tiny ? "" : "Compte ") + std::to_string(k + 1), k == i ? (int)Primary : 0)); // les deux comptes dans un même bloc
+ if (out) { if (slim) v.push_back({Cross, Rc(w - m - 40, 22, 40, 40), "", 0, Text, 0, Disconnect}); else v.push_back(Btn(Disconnect, w - m - 126, 22, 126, 40, "Déconnecter")); }
+ A.ui.tall = 0;
  if (A.view == Counter) {
   if (has) {
-   int cards = bottom - 100, end = cards - (ask ? 74 : 16), gap = 14, cw = (w - m * 2 - gap * 2) / 3; v.push_back({Number, Rc(m, top - 4, w - m * 2, std::max(80, end - top - 30)), "", (int)A.ui.number.to}); v.push_back(Txt(m, end - 32, w - m * 2, 26, Str("abonnés · ") + (s.live ? "total exact de YouTube Studio" + Str(live ? " · lu à " : " · dernière lecture à ") + Clock(Shown(s.live), true) : linked && !late && !signin ? "dernier nombre connu · mise à jour en cours…" : "dernier nombre connu"), 15, Muted, Center));
-   i64 x = d.ChangeOn(day), gained = d.day == day ? d.gained : 0; Item a{Stat, Rc(m, cards, cw, 100), "Évolution du jour\n" + Str(x > 0 ? "+" : x < 0 ? "−" : "") + Grouped(std::llabs(x)) + "\n" + (d.day != day ? Str("en attente de la première lecture") : d.from ? "depuis " + Clock(d.from, false) : "")}; a.color = x > 0 ? Green : x < 0 ? Amber : Text; v.push_back(a);
-   Item b{Stat, Rc(m + cw + gap, cards, cw, 100), "Nouveaux abonnés du jour\n" + Grouped(gained) + "\ndétectés en direct"}; b.color = gained ? Red : Text; v.push_back(b);
+   // Trois cases côte à côte, trois lignes dans une fenêtre étroite, moins si la hauteur manque. Le nombre garde toujours sa place.
+   const int room = bottom - top, wide = std::min(w - m * 2, 1700), x0 = (w - wide) / 2, gap = 14; const bool three = wide >= 640, stack = quiet && w < 600, both = quiet && room >= (stack ? 230 : 0); const int askH = ask ? stack && both ? 112 : 74 : 16;
+   const int rows = three ? room - 100 - askH >= 100 : std::max(0, std::min(3, (room - askH - 116) / 52)), cards = bottom - (three ? rows * 100 : std::max(0, rows * 52 - 8)), end = cards - askH, cw = three ? (wide - gap * 2) / 3 : wide;
+   auto stat = [&](int at, int row, const Str& t, COLORREF tint) { if (row >= rows * (three ? 3 : 1)) return; Item a{Stat, three ? Rc(x0 + at * (cw + gap), cards, at == 2 ? wide - 2 * (cw + gap) : cw, 100) : Rc(x0, cards + row * 52, cw, 44), t}; a.color = tint; v.push_back(a); };
+   const int most = std::max(60, end - top - 30), big = std::min(most, std::max(60, (w - m * 2) * 42 / 100)), off = (most - big) / 2; // en hauteur, le nombre et son texte restent ensemble
+   v.push_back({Number, Rc(m, top - 4 + off, w - m * 2, big), "", (int)A.ui.number.to}); const Str hour = Clock(Shown(s.live), true);
+   v.push_back(Txt(m, end - 32 - off, w - m * 2, 26, tiny ? Str("abonnés · ") + (s.live ? "lu à " + hour : "dernier nombre connu") : Str("abonnés · ") + (s.live ? "total exact de YouTube Studio" + Str(live ? " · lu à " : " · dernière lecture à ") + hour : linked && !late && !signin ? "dernier nombre connu · mise à jour en cours…" : "dernier nombre connu"), 15, Muted, Center));
+   i64 x = d.ChangeOn(day), gained = d.day == day ? d.gained : 0; stat(0, 1, "Évolution du jour\n" + Str(x > 0 ? "+" : x < 0 ? "−" : "") + Grouped(std::llabs(x)) + "\n" + (d.day != day ? Str("en attente de la première lecture") : d.from ? "depuis " + Clock(d.from, false) : ""), x > 0 ? Green : x < 0 ? Amber : Text);
+   stat(1, 2, "Nouveaux abonnés du jour\n" + Grouped(gained) + "\ndétectés en direct", gained ? Red : Text);
    Str when = s.last.empty() ? (s.lastNote == "vide" ? "aucun abonné public récent" : s.lastNote == "introuvable" ? "liste introuvable dans YouTube Studio" : "recherche dans YouTube Studio…") : s.lastAt && OnDay(s.lastAt, day) ? "repéré " + Moment(s.lastAt) : s.lastDay ? OnDay(s.lastDay, day) ? Str("abonné aujourd'hui") : "abonné " + Moment(s.lastDay) : s.lastAt ? "repéré " + Moment(s.lastAt) : "abonnements publics seulement";
    bool unnamed = s.gainAt > s.lastAt && OnDay(s.gainAt, day); if (unnamed) when = "+" + Grouped(s.gain) + " " + Moment(s.gainAt) + (Wall() - s.gainAt < 180000 ? ", nom en recherche…" : ", nom non public"); /* le compteur a monté après ce nom */
-   Item l{Stat, Rc(m + (cw + gap) * 2, cards, w - m * 2 - (cw + gap) * 2, 100), "Dernier abonné\n" + (unnamed ? Str(s.gain > 1 ? "Nouveaux abonnés" : "Nouvel abonné") : s.last.empty() ? Str("–") : s.last) + "\n" + when}; l.color = unnamed || !s.last.empty() ? Text : Muted; v.push_back(l);
-   if (ask) { int two = quiet ? 90 : 0; v.push_back(Btn(Connect, w / 2 - 150 - two, cards - 62, 300, 48, signin ? "Me reconnecter à Google" : "Rouvrir YouTube Studio", Primary)); if (quiet) v.push_back(Btn(Install, w / 2 + 76, cards - 56, 180, 36, "Installer l'extension")); }
+   stat(2, 0, "Dernier abonné\n" + (unnamed ? Str(s.gain > 1 ? "Nouveaux abonnés" : "Nouvel abonné") : s.last.empty() ? Str("–") : s.last) + "\n" + when, unnamed || !s.last.empty() ? Text : Muted);
+   if (ask) {
+    const Str text = signin ? "Me reconnecter à Google" : "Rouvrir YouTube Studio"; const int bw = std::min(300, w - m * 2), two = both && !stack ? 90 : 0; // sans place pour deux boutons, l'extension reste dans les réglages
+    v.push_back(Btn(Connect, w / 2 - bw / 2 - two, end + (stack && both ? 6 : 12), bw, 48, text, Primary)); if (both) v.push_back(stack ? Btn(Install, w / 2 - 95, end + 62, 190, 36, "Installer l'extension") : Btn(Install, w / 2 + 76, end + 18, 180, 36, "Installer l'extension"));
+   }
   } else {
-   int y = (top + bottom) / 2 - 110; v.push_back(Txt(m, y, w - m * 2, 44, linked ? "En attente du compteur" : "Connecte ta chaîne YouTube", 30, Text, Bold | Center)); v.push_back(Txt(m + 20, y + 52, w - m * 2 - 40, 44, linked ? "Le nombre s'affiche dès que ta page Studio est ouverte." : "Le logiciel utilise ton navigateur, là où tu es déjà connecté. Aucun mot de passe demandé.", 15, Muted, Center | Wrap));
-   if (ask) { v.push_back(Btn(Connect, w / 2 - 160, y + 112, 320, 52, signin ? "Me reconnecter à Google" : linked ? "Rouvrir YouTube Studio" : "Connecter mon compte Google", Primary)); if (quiet) v.push_back(Btn(Install, w / 2 - 95, y + 178, 190, 34, "Installer l'extension")); }
+   const bool small = tiny || bottom - top < 300; const int bw = std::min(320, w - m * 2), need = small ? 178 : 220, y = small ? std::max(top, (top + bottom - need) / 2) : (top + bottom) / 2 - 110, a = small ? 34 : 52, b = small ? 90 : 112, e = small ? 142 : 178;
+   v.push_back(Txt(m, y, w - m * 2, small ? 30 : 44, linked ? "En attente du compteur" : "Connecte ta chaîne YouTube", small ? 22 : 30, Text, Bold | Center)); v.push_back(Txt(small ? m : m + 20, y + a, w - m * 2 - (small ? 0 : 40), small ? 50 : 44, linked ? "Le nombre s'affiche dès que ta page Studio est ouverte." : tiny ? "Le logiciel utilise ton navigateur, là où tu es déjà connecté." : "Le logiciel utilise ton navigateur, là où tu es déjà connecté. Aucun mot de passe demandé.", small ? 14 : 15, Muted, Center | Wrap));
+   if (ask) { v.push_back(Btn(Connect, w / 2 - bw / 2, y + b, bw, small ? 44 : 52, signin ? "Me reconnecter à Google" : linked ? "Rouvrir YouTube Studio" : "Connecter mon compte Google", Primary)); if (quiet) v.push_back(Btn(Install, w / 2 - 95, y + e, 190, 34, "Installer l'extension")); }
   }
  } else if (A.view == Settings) {
   // Une ligne par réglage : ce que ça fait, puis le bouton ou l'interrupteur.
-  int y = top + 2, row = 66, bw = 150; auto line = [&](const Str& name, const Str& what, int id, const Str& button, int sw = -1) { v.push_back({Box, Rc(m, y, w - m * 2, row - 8), "", 13, Card}); v.push_back(Txt(m + 18, y + 8, w - m * 2 - bw - 60, 22, name, 15, Text, Bold)); v.push_back(Txt(m + 18, y + 30, w - m * 2 - bw - 60, 20, what, 13, Muted)); if (sw >= 0) v.push_back({Switch, Rc(w - m - 18 - 52, y + (row - 8 - 28) / 2, 52, 28), "", sw, Text, 0, id}); else if (!button.empty()) v.push_back(Btn(id, w - m - 18 - bw, y + (row - 8 - 34) / 2, bw, 34, button, OnCard)); y += row; };
+  // Un texte trop long passe à la ligne et agrandit sa case. La liste défile quand la hauteur manque.
+  const int wide = std::min(w - m * 2, 1700), x0 = (w - wide) / 2, bw = wide < 640 ? 132 : 150, side = wide < 640 ? 14 : 18, tw = wide - bw - (wide < 640 ? side * 2 + 12 : 60); int y = top + 2 - A.ui.scroll;
+  auto line = [&](const Str& name, const Str& what, int id, const Str& button, int sw = -1) {
+   const int tn = wide < 640 ? button.empty() && sw < 0 ? wide - side * 2 : sw >= 0 ? wide - 52 - side * 2 - 12 : tw : tw, hn = std::max(22, A.ui.Tall(name, tn, 15, true)), hw = std::max(20, A.ui.Tall(what, tn, 13, false)), box = hn + hw + 16; const unsigned wn = hn > 26 ? Wrap : 0, ww = hw > 24 ? Wrap : 0;
+   v.push_back({Box, Rc(x0, y, wide, box), "", 13, Card, Body}); v.push_back(Txt(x0 + side, y + 8, tn, hn, name, 15, Text, Bold | Body | wn)); v.push_back(Txt(x0 + side, y + 8 + hn, tn, hw, what, 13, Muted, Body | ww));
+   if (sw >= 0) v.push_back({Switch, Rc(x0 + wide - side - 52, y + (box - 28) / 2, 52, 28), "", sw, Text, Body, id}); else if (!button.empty()) v.push_back(Btn(id, x0 + wide - side - bw, y + (box - 34) / 2, bw, 34, button, OnCard | Body)); y += box + 8;
+  };
   line("Ouvrir mes pages au démarrage", "YouTube Studio s'ouvre tout seul quand tu lances SublyCount.", AutoStart, "", A.autoStart);
   line("Afficher les nombres dans OBS", A.paused ? "En pause : OBS et Streamlabs n'affichent rien." : "OBS et Streamlabs reçoivent tes nombres en direct.", Broadcast, "", !A.paused);
   for (int k = 0; k < 2; k++) line("Compte " + std::to_string(k + 1) + (A.src[k].external && A.day[k].last >= 0 ? " · " + Grouped(A.day[k].last) + " abonnés" : ""), SettingState(k), Reopen0 + k, !A.src[k].external ? "Connecter" : A.src[k].adopted ? "Voir la page" : "Rouvrir la page");
   Str ver; { Hold x; ver = A.link.client; } bool ok = !quiet && ver == EXTENSION; line("Extension du navigateur", quiet ? "Pas connectée. Elle lit le nombre dans YouTube Studio." : ok ? "Connectée, à jour." : "Connectée, mais une mise à jour est disponible.", Extension, quiet ? "Installer" : ok ? "Vérifier" : "Mettre à jour");
-  { int u = A.update.state, at = y; line("Mises à jour", u == 1 ? "Recherche en cours…" : u == 2 ? "La version " + VersionName(A.update.found) + " est disponible." : u == 3 ? "Tu as la dernière version, la " APP_VERSION "." : u == 4 ? "Vérification impossible. Regarde ta connexion Internet." : u == 5 ? "Téléchargement : " + std::to_string(A.update.percent) + " %" : Str("Version " APP_VERSION "."), NewVersion, !UpdatesOn() || u == 1 || u == 5 ? "" : u == 2 ? "Installer" : "Rechercher"); v.push_back(Btn(History, w - m - 18 - bw - 10 - 222, at + (row - 8 - 34) / 2, 222, 34, "Historique des mises à jour", OnCard)); }
-  v.push_back(Btn(Help, m + 160 + 120, foot, 100, 34, "Aide")); v.push_back(Btn(More, m + 390, foot, 130, 34, "Dépannage"));
+  { int u = A.update.state, at = y; line("Mises à jour", u == 1 ? "Recherche en cours…" : u == 2 ? "La version " + VersionName(A.update.found) + " est disponible." : u == 3 ? "Tu as la dernière version, la " APP_VERSION "." : u == 4 ? "Vérification impossible. Regarde ta connexion Internet." : u == 5 ? "Téléchargement : " + std::to_string(A.update.percent) + " %" : Str("Version " APP_VERSION "."), NewVersion, !UpdatesOn() || u == 1 || u == 5 ? "" : u == 2 ? "Installer" : "Rechercher"); if (wide >= 760) v.push_back(Btn(History, x0 + wide - side - bw - 10 - 222, at + 12, 222, 34, "Historique des mises à jour", OnCard | Body)); else line("Historique", "Les nouveautés, version par version.", History, "Ouvrir"); }
+  A.ui.body = {0, top, w, bottom + 6}; A.ui.tall = y - 8 + 2 + A.ui.scroll - top; if (A.ui.scroll > A.ui.MaxScroll()) { A.ui.scroll = A.ui.MaxScroll(); Refresh(); return; }
  }
- v.push_back(Btn(ShowPreview, m, foot, 150, 34, A.view == Preview ? "Fermer l'aperçu" : "Aperçu Studio")); v.push_back(Btn(ObsLinks, m + 160, foot, 110, 34, "Liens OBS")); if (A.view != Settings) { v.push_back(Btn(UsefulLinks, m + 280, foot, 110, 34, "Liens utiles")); if (Outdated()) v.push_back(Btn(Update, m + 400, foot, 226, 34, "Mettre à jour l'extension", Primary)); else if (A.update.state == 2 || A.update.state == 5) v.push_back(Btn(NewVersion, m + 400, foot, 226, 34, A.update.state == 5 ? "Téléchargement " + std::to_string(A.update.percent) + " %" : "Installer la " + VersionName(A.update.found), Primary)); }
- v.push_back(Btn(OpenSettings, w - m - 170, foot, 170, 34, A.view == Settings ? "Retour au compteur" : "Réglages"));
- PlaceHosts(w, h); A.ui.Put(v); if (A.notes.open && (w != A.notes.cw || h != A.notes.ch)) A.notes.Layout(); if (Dialog::Current() && Dialog::Current()->refresh) Dialog::Current()->refresh();
+ for (int k = 0, x = m; k < count; k++) { auto& f = low[k]; if (line1) { v.push_back(Btn(f.id, k == count - 1 ? w - m - f.width : x, foot, f.width, 34, f.text, f.look)); x += f.width + 10; continue; } int row = k / per, in = std::min(per, count - row * per), bw = (w - m * 2 - (in - 1) * 8) / in; v.push_back(Btn(f.id, m + k % per * (bw + 8), foot + row * 42, bw, 34, f.text, f.look)); }
+ PlaceHosts({m, top, w - m, bottom}); A.ui.Put(v); if (A.notes.open && (w != A.notes.cw || h != A.notes.ch)) A.notes.Layout(); if (Dialog::Current() && Dialog::Current()->refresh) Dialog::Current()->refresh();
 }
-static void SetView(View v) { bool left = A.view == Preview && v != Preview; A.view = v; Refresh(); if (left) SetTimer(A.h, TrimTimer, 1500, nullptr); } // aperçu fermé : la mémoire est rendue à Windows
+static void SetView(View v) { bool left = A.view == Preview && v != Preview; A.view = v; A.ui.scroll = 0; Refresh(); if (left) SetTimer(A.h, TrimTimer, 1500, nullptr); } // aperçu fermé : la mémoire est rendue à Windows
 
 // ---------------------------------------------------------------- comptes
 static void Link1(int i, const Str& channel, const Str& url) { Source& s = A.src[i]; if (!channel.empty() && A.day[i].channel != channel) { A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); SaveDay(); } /* autre chaîne : son nombre n'est pas encore connu */ s.external = true; s.detached = false; s.error.clear(); s.live = 0; s.last.clear(); s.lastNote.clear(); s.lastAt = s.lastDay = s.gainAt = s.gain = 0; { Hold x; if (!channel.empty()) A.link.Assign(channel, i, url); else A.link.Forget(i); A.link.token[i] = RandomHex(16); A.link.embed[i].clear(); A.link.expired[i] = false; A.filter[i].Reset(); A.ext[i] = {}; } s.tries = 0; s.again = 0; A.started = Now(); SaveLink(); SaveSession(); Publish(); }
@@ -150,9 +182,9 @@ static Str ExtensionsPage(Wide& exe, Str& prof) {
 }
 // Flèche de souris, bords lissés : seize essais par point.
 static void Pointer(Canvas& c, int x, int y) {
- static BYTE m[24 * 24]; static bool made = false;
- if (!made) { made = true; const float p[][2] = {{1, 1}, {1, 18}, {5, 14.4f}, {7.6f, 20.6f}, {10.6f, 19.3f}, {8, 13.3f}, {13.4f, 13.3f}}; for (int Y = 0; Y < 24; Y++) for (int X = 0; X < 24; X++) { int n = 0; for (int k = 0; k < 16; k++) { float px = X + (k % 4 + .5f) / 4, py = Y + (k / 4 + .5f) / 4; bool in = false; for (int a = 0, b = 6; a < 7; b = a++) if ((p[a][1] > py) != (p[b][1] > py) && px < (p[b][0] - p[a][0]) * (py - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) in = !in; n += in; } m[Y * 24 + X] = (BYTE)(n * 255 / 16); } }
- for (int k = 0; k < 9; k++) if (k != 4) c.Mask(m, 24, x + k % 3 - 1, y + k / 3 - 1, RGB(0, 0, 0)); c.Mask(m, 24, x, y, RGB(255, 255, 255));
+ static BYTE m[72 * 72]; static bool made = false;
+ if (!made) { made = true; const float p[][2] = {{1, 1}, {1, 18}, {5, 14.4f}, {7.6f, 20.6f}, {10.6f, 19.3f}, {8, 13.3f}, {13.4f, 13.3f}}; for (int Y = 0; Y < 72; Y++) for (int X = 0; X < 72; X++) { int n = 0; for (int k = 0; k < 16; k++) { float px = (X + (k % 4 + .5f) / 4) / 3, py = (Y + (k / 4 + .5f) / 4) / 3; bool in = false; for (int a = 0, b = 6; a < 7; b = a++) if ((p[a][1] > py) != (p[b][1] > py) && px < (p[b][0] - p[a][0]) * (py - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) in = !in; n += in; } m[Y * 72 + X] = (BYTE)(n * 255 / 16); } }
+ for (int k = 0; k < 9; k++) if (k != 4) c.Mask(m, 72, 24, x + k % 3 - 1, y + k / 3 - 1, RGB(0, 0, 0)); c.Mask(m, 72, 24, x, y, RGB(255, 255, 255));
 }
 // Dessin d'une étape : ce que l'utilisateur doit voir à l'écran, avec l'endroit à utiliser entouré en rouge.
 static void DrawStep(Canvas& c, const Item& t) {
@@ -195,7 +227,7 @@ static void PutSteps(std::vector<Item>& v, const Step (&step)[3], int art) {
 static void OpenTab(HWND h, const Wide& exe, const Str& prof, const Str& url) { Wide a = W((ProfileName(prof) ? "--profile-directory=\"" + prof + "\" " : Str()) + url); if ((INT_PTR)ShellExecuteW(h, L"open", exe.c_str(), a.c_str(), nullptr, SW_SHOWNORMAL) <= 32) MessageBoxW(h, L"Le navigateur n'a pas pu s'ouvrir.", L"SublyCount", MB_ICONWARNING); }
 // Comment trouver le lien YouTube Studio. Vrai si l'utilisateur veut le coller.
 static bool LinkHelpDialog(HWND owner, const Wide& exe, const Str& prof) {
- Dialog d; d.Create(owner, "Comment faire", 780, 488); d.logo = A.ui.logo; d.logoSize = A.ui.logoSize; d.sketch = DrawStep;
+ Dialog d; d.Create(owner, "Comment faire", 780, 488); d.sketch = DrawStep;
  const Step step[3] = {{"Ouvre la page", "Clique sur le bouton. YouTube Studio s'ouvre dans le navigateur choisi. Attends la fin du chargement.", "studio.youtube.com", "Ouvrir YouTube Studio", Alt, Primary},
   {"Copie l'adresse", "Clique sur l'adresse, tout en haut. Appuie sur Ctrl et C en même temps. Elle contient channel/UC.", "", "", 0, 0}, {"Colle le lien", "Reviens dans le logiciel et clique sur Coller. Il ne reste plus qu'à cliquer sur Connecter.", "", "Coller le lien", Ok, Primary}};
  std::vector<Item> v = {{Logo, Rc(28, 22, 44, 44)}, Txt(86, 18, 660, 28, "Trouve ton lien YouTube Studio", 20, Text, Bold), Txt(86, 46, 660, 22, "C'est l'adresse de ta page YouTube Studio. Trois étapes.", 13, Muted)}; PutSteps(v, step, 4);
@@ -206,12 +238,12 @@ static void ConnectDialog(int i) {
  std::vector<Profile> list = FindProfiles(true); if (list.empty()) { MessageBoxW(A.h, L"Aucun navigateur compatible trouvé sur ce PC. Installe Brave, Chrome, Edge, Opera ou Vivaldi, ouvre-le une fois, puis réessaie.", L"SublyCount", MB_ICONINFORMATION); return; }
  // Six navigateurs par page, en deux colonnes. Au-delà, un bouton montre les suivants.
  const int n = (int)list.size(), per = 6; int pick = 0, page = 0; for (int k = 0; k < n; k++) if (U(list[k].exe) == A.src[i].browser && list[k].folder == A.src[i].profile) pick = k; page = pick / per;
- const int rows = (std::min(n, per) + 1) / 2, low = 152 + rows * 64; std::vector<HICON> icons(n); for (int k = 0; k < n; k++) if (PrivateExtractIconsW(list[k].exe.c_str(), 0, 28, 28, &icons[k], nullptr, 1, 0) != 1) icons[k] = nullptr;
- Dialog d; d.Create(A.h, "Connecter le compte " + std::to_string(i + 1), 600, low + 226); d.logo = A.ui.logo; d.logoSize = A.ui.logoSize; Str channel;
+ const int rows = (std::min(n, per) + 1) / 2, low = 152 + rows * 64;
+ Dialog d; d.Create(A.h, "Connecter le compte " + std::to_string(i + 1), 600, low + 226); Str channel; const int px = Px(28, d.z); std::vector<HICON> icons(n); for (int k = 0; k < n; k++) if (PrivateExtractIconsW(list[k].exe.c_str(), 0, px, px, &icons[k], nullptr, 1, 0) != 1) icons[k] = nullptr;
  d.sketch = [&](Canvas& c, const Item& t) { // un navigateur : son icône, son nom, son profil
   int k = t.id - Pick0, x = t.r.left, y = t.r.top, w = t.r.right - x; if (k < 0 || k >= n) return; bool on = t.size, over = d.hot == t.id; COLORREF edge = d.keys && d.focus == t.id ? (COLORREF)Text : on ? RGB(230, 0, 46) : over ? RGB(74, 74, 74) : (COLORREF)Gray;
   c.Round(t.r, 14, edge); c.Round(Rc(x + 2, y + 2, w - 4, 52), 12, on ? RGB(52, 30, 35) : over ? RGB(52, 52, 52) : (COLORREF)Gray);
-  if (icons[k]) { GdiFlush(); DrawIconEx(c.dc, x + 14, y + 14, icons[k], 28, 28, 0, nullptr, DI_NORMAL); } else { c.Round(Rc(x + 14, y + 14, 28, 28), 8, RGB(74, 74, 74)); c.Write(list[k].browser.substr(0, 1), Rc(x + 14, y + 14, 28, 28), 14, true, Text, DT_CENTER | DT_VCENTER | DT_SINGLELINE); }
+  if (icons[k]) c.Icon(icons[k], x + 14, y + 14, 28); else { c.Round(Rc(x + 14, y + 14, 28, 28), 8, RGB(74, 74, 74)); c.Write(list[k].browser.substr(0, 1), Rc(x + 14, y + 14, 28, 28), 14, true, Text, DT_CENTER | DT_VCENTER | DT_SINGLELINE); }
   const UINT one = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS; c.Write(list[k].browser, Rc(x + 54, y + 9, w - 94, 20), 15, true, Text, one); c.Write(list[k].title, Rc(x + 54, y + 29, w - 94, 18), 12, false, Muted, one);
   RECT dot = Rc(x + w - 32, y + 19, 18, 18); c.Round(dot, 9, on ? RGB(230, 0, 46) : RGB(96, 96, 96)); InflateRect(&dot, on ? -5 : -2, on ? -5 : -2); c.Round(dot, on ? 4.f : 7.f, on ? RGB(255, 255, 255) : over ? RGB(52, 52, 52) : (COLORREF)Gray);
  };
@@ -250,7 +282,7 @@ static void AskChannel() {
 
 // ---------------------------------------------------------------- fenêtres secondaires
 static void ExtensionDialog() {
- Dialog d; d.Create(A.h, "Extension du navigateur", 780, 488); Wide folder = P().data + L"\\Extension", exe; Str prof, page = ExtensionsPage(exe, prof); d.logo = A.ui.logo; d.logoSize = A.ui.logoSize; d.sketch = DrawStep;
+ Dialog d; d.Create(A.h, "Extension du navigateur", 780, 488); Wide folder = P().data + L"\\Extension", exe; Str prof, page = ExtensionsPage(exe, prof); d.sketch = DrawStep;
  d.refresh = [&] {
   Str ver; bool on; { Hold x; ver = A.link.client; on = Now() - A.link.seen < 20000; } bool ok = on && ver == EXTENSION; const unsigned main = ok ? OnCard : Primary;
   std::vector<Item> v = {{Logo, Rc(28, 22, 44, 44)}, Txt(86, 18, 660, 28, ok ? "L'extension est prête" : "Ajoute l'extension à ton navigateur", 20, Text, Bold), Txt(86, 46, 660, 22, ok ? "● Connectée et à jour. Tu n'as rien à faire." : on ? "● Version " + ver + " connectée, version " EXTENSION " attendue. Supprime l'ancienne, puis suis les trois étapes." : "● Pas encore connectée. Trois étapes, une seule fois.", 13, ok ? Green : Amber)};
@@ -281,7 +313,7 @@ static void SavePicture(Dialog& d, const Wide& from) {
 }
 static void LinksDialog() {
  if (!A.serverOk) { MessageBoxW(A.h, L"Le serveur local n'a pas pu démarrer. Ferme l'autre logiciel qui utilise le port 18765, puis relance SublyCount.", L"Liens OBS", MB_ICONWARNING); return; }
- Dialog d; Wide img = P().data + L"\\Images\\compteur-abonnes.png"; if (!Exists(img)) img = P().base + L"\\Images\\compteur-abonnes.png"; bool pic = LoadPicture(d, img, 272, 100); d.Create(A.h, "Liens OBS", 600, pic ? 460 : 320);
+ Dialog d; Wide img = P().data + L"\\Images\\compteur-abonnes.png"; if (!Exists(img)) img = P().base + L"\\Images\\compteur-abonnes.png"; bool pic = Exists(img); d.Create(A.h, "Liens OBS", 600, pic ? 460 : 320); if (pic) LoadPicture(d, img, Px(272, d.z), Px(100, d.z));
  Str url[2] = {"http://127.0.0.1:18765/1", "http://127.0.0.1:18765/2"}; int copied = -1; ULONGLONG since = 0;
  d.refresh = [&] {
   if (GetTickCount64() - since > 2500) copied = -1; // « Copié » s'efface tout seul
@@ -312,7 +344,7 @@ static void PickWindow(int i) {
 }
 static void Troubleshoot() {
  HMENU m = CreatePopupMenu(); for (int i = 0; i < 2; i++) AppendMenuW(m, A.src[i].external ? 0 : MF_GRAYED, 1 + i, W("Compte " + std::to_string(i + 1) + " : choisir la page à la main").c_str()); AppendMenuW(m, MF_SEPARATOR, 0, nullptr); AppendMenuW(m, 0, 3, L"Proposer à nouveau les chaînes ignorées"); AppendMenuW(m, 0, 4, L"Copier la clé de liaison manuelle"); AppendMenuW(m, 0, 5, L"Ouvrir le journal");
- POINT p{418, 0}; RECT r; GetClientRect(A.h, &r); p.y = r.bottom - 66; ClientToScreen(A.h, &p); int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_BOTTOMALIGN, p.x, p.y, 0, A.h, nullptr); DestroyMenu(m);
+ POINT p{0, 0}; for (auto& t : A.ui.items) if (t.id == More) { RECT r = Scale(t.r, A.ui.z); p = {r.left, r.top - 4}; } ClientToScreen(A.h, &p); int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_BOTTOMALIGN, p.x, p.y, 0, A.h, nullptr); DestroyMenu(m);
  if (id == 1 || id == 2) PickWindow(id - 1); else if (id == 3) { { Hold x; A.link.ignored.clear(); A.link.sessionIgnored.clear(); A.link.dirty = true; } SaveLink(); MessageBoxW(A.h, L"Les chaînes ignorées seront proposées à la prochaine ouverture de leur page.", L"SublyCount", MB_ICONINFORMATION); } else if (id == 4) CopyText(A.h, A.server.key); else if (id == 5) OpenLink(A.h, P().data + L"\\journal.txt");
 }
 
@@ -381,7 +413,7 @@ static void OnUpdate(int what, i64 value) {
 }
 static void Click(int id) {
  switch (id) {
-  case Slot0: case Slot1: A.slot = id - Slot0; if (A.view == Settings) A.view = Counter; A.ui.number.Show(A.day[A.slot].last); A.saveSession = true; Refresh(); break;
+  case Slot0: case Slot1: A.slot = id - Slot0; if (A.view == Settings) { A.view = Counter; A.ui.scroll = 0; } A.ui.number.Show(A.day[A.slot].last); A.saveSession = true; Refresh(); break;
   case Disconnect: DisconnectAccount(A.slot); break; case Connect: ConnectOrOpen(A.slot); break; case Install: case Update: case Extension: ExtensionDialog(); break;
   case ShowPreview: SetView(A.view == Preview ? Counter : Preview); break; case OpenSettings: SetView(A.view == Settings ? Counter : Settings); break; case ObsLinks: LinksDialog(); break; case UsefulLinks: UsefulDialog(); break;
   case NewVersion: UpdateClick(); break; case History: A.notes.Show(ReadNotes(NotesPanel::ReadFile()), true); break; case AutoStart: A.autoStart = !A.autoStart; SaveSession(); Refresh(); break; case Broadcast: TogglePause(); break; case Help: OpenLink(A.h, P().base + L"\\LIRE-MOI.html"); break; case More: Troubleshoot(); break; case Reopen0: case Reopen1: { int i = id - Reopen0; if (A.src[i].external && A.src[i].adopted) { A.slot = i; A.ui.number.Show(A.day[i].last); SetView(Preview); } else ConnectOrOpen(i); break; }
@@ -392,7 +424,7 @@ static void CloseMarked() { for (int i = 0; i < 2; i++) { Search q{A.link.token[
 static void BeginClose() { if (A.closing) return; A.closing = true; SetPropW(A.h, L"SublyCountFerme", (HANDLE)1); if (Dialog::Current()) Dialog::Current()->done = true; KillTimer(A.h, TickTimer); SaveSession(); SaveDay(); { Hold x; A.link.closing = true; A.server.live = false; } SaveLink(); Tray(NIM_DELETE); ShowWindow(A.h, SW_HIDE); for (int i = 0; i < 2; i++) { HWND w = A.src[i].win; if (A.src[i].adopted) { bool own = A.src[i].own; Release(i); if (own) PostMessageW(w, WM_CLOSE, 0, 0); } } CloseMarked(); SetTimer(A.h, CloseTimer, 1200, nullptr); }
 // Relais remplacé pendant une mise à jour alors que le navigateur s'en servait encore.
 static void DropReplacedFiles() { Wide d = P().base + L"\\.sublycount-corbeille"; if (!IsFolder(d)) return; Each(d, [&](const WIN32_FIND_DATAW& f) { if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW((d + L"\\" + f.cFileName).c_str()); }); RemoveDirectoryW(d.c_str()); }
-static LRESULT CALLBACK HostProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_PAINT) { PAINTSTRUCT p; HDC d = BeginPaint(h, &p); HBRUSH b = CreateSolidBrush(Card); FillRect(d, &p.rcPaint, b); DeleteObject(b); int i = (int)GetWindowLongPtrW(h, GWLP_USERDATA); RECT r; GetClientRect(h, &r); SetBkMode(d, TRANSPARENT); SetTextColor(d, Muted); SelectObject(d, AllFonts().Get(16, false)); DrawTextW(d, A.src[i].external ? L"La page YouTube Studio arrive ici dans quelques secondes." : L"Connecte ce compte pour voir sa page YouTube Studio ici.", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE); EndPaint(h, &p); return 0; } if (m == WM_ERASEBKGND) return 1; return DefWindowProcW(h, m, w, l); }
+static LRESULT CALLBACK HostProc(HWND h, UINT m, WPARAM w, LPARAM l) { if (m == WM_PAINT) { PAINTSTRUCT p; HDC d = BeginPaint(h, &p); HBRUSH b = CreateSolidBrush(Card); FillRect(d, &p.rcPaint, b); DeleteObject(b); int i = (int)GetWindowLongPtrW(h, GWLP_USERDATA); RECT r; GetClientRect(h, &r); SetBkMode(d, TRANSPARENT); SetTextColor(d, Muted); SelectObject(d, AllFonts().Get(FontPx(16, A.ui.z), false)); const wchar_t* t = A.src[i].external ? L"La page YouTube Studio arrive ici dans quelques secondes." : L"Connecte ce compte pour voir sa page YouTube Studio ici."; RECT q = r; DrawTextW(d, t, -1, &q, DT_CENTER | DT_WORDBREAK | DT_CALCRECT); r.top = std::max<int>(0, (r.bottom - q.bottom) / 2); DrawTextW(d, t, -1, &r, DT_CENTER | DT_WORDBREAK); EndPaint(h, &p); return 0; } if (m == WM_ERASEBKGND) return 1; return DefWindowProcW(h, m, w, l); }
 // Les relais s'arrêtent avec le logiciel. Le navigateur les relance au prochain démarrage.
 static void StopRelays() { if (HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\sublycountHostStop")) { SetEvent(e); CloseHandle(e); } }
 // Hors de la fenêtre : dossier de l'extension, registre, restes d'une mise à jour. Le navigateur n'est lancé qu'après.
@@ -411,7 +443,8 @@ static void Ready(bool ok) {
 static LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
  if (A.taskbar && m == A.taskbar && !A.closing) { Tray(NIM_ADD); return 0; }
  switch (m) {
-  case WM_GETMINMAXINFO: { RECT r{0, 0, 860, 560}; AdjustWindowRectEx(&r, WS_OVERLAPPEDWINDOW, FALSE, 0); ((MINMAXINFO*)l)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top}; return 0; }
+  case WM_GETMINMAXINFO: { int dpi = Dpi(h); RECT r{0, 0, MulDiv(MinW, dpi, 96), MulDiv(MinH, dpi, 96)}, a = WorkArea(h); AddFrame(r, WS_OVERLAPPEDWINDOW, dpi); ((MINMAXINFO*)l)->ptMinTrackSize = {std::min(r.right - r.left, a.right - a.left), std::min(r.bottom - r.top, a.bottom - a.top)}; return 0; }
+  case WM_DPICHANGED: { RECT* r = (RECT*)l; SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE); Refresh(); return 0; } // autre écran, ou échelle de Windows changée
   case WM_SIZE: if (w == SIZE_MINIMIZED) { KillTimer(h, FrameTimer); A.ui.number.Show(A.day[A.slot].last); SetTimer(h, TickTimer, 2000, nullptr); SetTimer(h, TrimTimer, 1500, nullptr); } else if (A.src[1].host) { if (A.server.lock) SetTimer(h, TickTimer, 1000, nullptr); InvalidateRect(h, nullptr, FALSE); Refresh(); } return 0;
   case WM_TIMER: if (w == TickTimer) Tick(); else if (w == StartTimer) { // vingt regards par seconde pendant l'ouverture, puis plus rien
     bool wait = false; if (!A.closing) { if (A.opening) OpenPages(); for (int i = 0; i < 2; i++) { Adopt(i); wait |= A.src[i].external && !A.src[i].adopted; } } if (!wait || Now() - A.hurry > 45000) KillTimer(h, StartTimer); } else if (w == FrameTimer) { bool moving = A.ui.number.Moving(); A.ui.RedrawNumber(); if (!A.ui.number.Active()) KillTimer(h, FrameTimer); else if (!moving) SetTimer(h, FrameTimer, 40, nullptr); } /* chiffres arrêtés : le halo s'efface à 25 images par seconde */ else if (w == NotesTimer) A.notes.Frame(); else if (w == WakeTimer) { KillTimer(h, WakeTimer); ResetEvent(A.wake); CloseHandle(A.wake); A.wake = nullptr; } else if (w == TrimTimer) { KillTimer(h, TrimTimer); TrimMemory(); } else if (w == UpdateTimer) { SetTimer(h, UpdateTimer, 6 * 3600000, nullptr); if (A.update.state != 2) LookForUpdate(); } else if (w == CloseTimer) { CloseMarked(); if (++A.closeStep >= 2) { StopRelays(); DestroyWindow(h); } } return 0;
@@ -431,10 +464,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int show) {
  if (HANDLE o = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\WelloxxDuoMain")) { CloseHandle(o); MessageBoxW(nullptr, L"L'ancienne version du logiciel est encore ouverte. Ferme-la, aussi près de l'horloge, puis relance SublyCount.", L"SublyCount", MB_ICONINFORMATION); return 0; }
  InitPaths(); if (P().local.empty()) return 1; Migrate(); MakeFolder(P().data); InitializeCriticalSectionAndSpinCount(&A.lock, 100); A.started = Now(); A.link.appVersion = APP_VERSION; LoadAll();
  WNDCLASSW c{}; c.hInstance = inst; c.lpfnWndProc = MainProc; c.lpszClassName = L"SublyCountMain"; c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassW(&c); c.lpfnWndProc = HostProc; c.lpszClassName = L"SublyCountHost"; c.hIcon = nullptr; c.hCursor = LoadCursor(nullptr, IDC_ARROW); RegisterClassW(&c);
- RECT r{0, 0, 860, 560}, a; AdjustWindowRectEx(&r, WS_OVERLAPPEDWINDOW, FALSE, 0); SystemParametersInfoW(SPI_GETWORKAREA, 0, &a, 0); int w = r.right - r.left, h = r.bottom - r.top;
+ // Taille du premier affichage : à l'échelle de Windows, plus grande sur un très grand écran, jamais plus grande que l'écran.
+ RECT a; SystemParametersInfoW(SPI_GETWORKAREA, 0, &a, 0); int dpi = Dpi(nullptr); float big = std::max(dpi / 96.f, std::min((a.right - a.left) / 1920.f, (a.bottom - a.top) / 1040.f)); RECT r{0, 0, (int)(FullW * big), (int)(FullH * big)}; AddFrame(r, WS_OVERLAPPEDWINDOW, dpi); int w = std::min(r.right - r.left, a.right - a.left), h = std::min(r.bottom - r.top, a.bottom - a.top);
  A.h = CreateWindowExW(0, L"SublyCountMain", L"SublyCount " TEXT(APP_VERSION), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, a.left + (a.right - a.left - w) / 2, a.top + std::max<int>(0, (a.bottom - a.top - h) / 2), w, h, nullptr, nullptr, inst, nullptr); if (!A.h) return 1; DarkTitle(A.h);
- HRSRC res = FindResourceW(inst, MAKEINTRESOURCEW(2), (LPCWSTR)RT_RCDATA); A.ui.logo = (const BYTE*)LockResource(LoadResource(inst, res)); A.ui.logoSize = 44; A.ui.icons = (const BYTE*)LockResource(LoadResource(inst, FindResourceW(inst, MAKEINTRESOURCEW(4), (LPCWSTR)RT_RCDATA))); A.ui.h = A.h; A.ui.click = [](int id) { if (A.ui.modal) A.notes.Click(id); else Click(id); }; A.notes.ui = &A.ui; A.notes.timer = NotesTimer; A.notes.current = APP_VERSION; A.ui.over = [](Canvas& c) { A.notes.Paint(c); }; A.ui.first = [](UINT m, WPARAM w, LPARAM l) { return A.notes.Message(m, w, l); }; A.ui.number.Show(A.day[A.slot].last);
- for (int i = 0; i < 2; i++) { A.src[i].host = CreateWindowExW(0, L"SublyCountHost", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 3000, 0, 804, 398, A.h, nullptr, inst, nullptr); SetWindowLongPtrW(A.src[i].host, GWLP_USERDATA, i); }
+ A.ui.icons = (const BYTE*)LockResource(LoadResource(inst, FindResourceW(inst, MAKEINTRESOURCEW(4), (LPCWSTR)RT_RCDATA))); A.ui.h = A.h; A.ui.click = [](int id) { if (A.ui.modal) A.notes.Click(id); else Click(id); }; A.notes.ui = &A.ui; A.notes.timer = NotesTimer; A.notes.current = APP_VERSION; A.ui.over = [](Canvas& c) { A.notes.Paint(c); }; A.ui.first = [](UINT m, WPARAM w, LPARAM l) { return A.notes.Message(m, w, l); }; A.ui.moved = Refresh; A.ui.number.Show(A.day[A.slot].last);
+ for (int i = 0; i < 2; i++) { A.src[i].host = CreateWindowExW(0, L"SublyCountHost", nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 12000 + i * 900, 0, 804, 398, A.h, nullptr, inst, nullptr); SetWindowLongPtrW(A.src[i].host, GWLP_USERDATA, i); }
  // Le port d'abord, en quelques millisecondes : une demande arrivée avant lui attendrait une demi-seconde sous Windows.
  A.server.lock = &A.lock; A.server.link = &A.link; A.server.key = LocalKey(); A.server.store = [](int i, i64 n, bool hidden) { i64 t = Now(); if (!A.filter[i].Accept(n, hidden, t)) return; bool news = A.ext[i].n != n; A.ext[i].n = n; A.ext[i].at = t; if (news) PostMessageW(A.h, WM_LIVE, 0, 0); }; A.serverOk = A.server.Start(); Publish();
  Refresh(); ShowWindow(A.h, show); UpdateWindow(A.h); // la fenêtre tout de suite, avec le dernier nombre connu

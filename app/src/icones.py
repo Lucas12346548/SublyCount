@@ -1,9 +1,9 @@
-"""Dessine notes.bin : six icônes de 18 x 18 points, un octet d'opacité par point.
+"""Dessine notes.bin : six icônes de 54 x 54 points, un octet d'opacité par point.
 Ordre : nouveautés, améliorations, corrections, performances, interface, croix. À relancer seulement pour changer un dessin."""
 import math, pathlib, cairocffi as ca
-N = 18
+N = 54  # dessinées sur une grille de 18, trois fois plus fines : nettes jusqu'en 4K
 def icone(f):
-    s = ca.ImageSurface(ca.FORMAT_A8, N, N); c = ca.Context(s); c.set_line_cap(ca.LINE_CAP_ROUND); c.set_line_join(ca.LINE_JOIN_ROUND); c.set_line_width(1.6); f(c); s.flush(); p = s.get_stride(); d = bytes(s.get_data())
+    s = ca.ImageSurface(ca.FORMAT_A8, N, N); c = ca.Context(s); c.scale(N / 18, N / 18); c.set_line_cap(ca.LINE_CAP_ROUND); c.set_line_join(ca.LINE_JOIN_ROUND); c.set_line_width(1.6); f(c); s.flush(); p = s.get_stride(); d = bytes(s.get_data())
     return b"".join(d[y * p:y * p + N] for y in range(N))
 def ligne(c, *p):
     c.move_to(*p[0]); [c.line_to(*q) for q in p[1:]]

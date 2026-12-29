@@ -8,6 +8,16 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.55.0
+### Améliorations
+- Toutes les tailles : la fenêtre s'adapte du petit écran à la 4K et à l'écran vertical. Elle descend maintenant jusqu'à 380 x 400, contre 860 x 560 avant.
+- Échelle de Windows : à 125, 150 ou 200 %, le logiciel suit le réglage de ton écran et reste net. Avant, il restait tout petit.
+- Fenêtres secondaires : elles prennent la même taille que le logiciel et tiennent toujours entières dans l'écran.
+### Performances
+- Dessin par bandes : un écran 4K ne demande pas plus de mémoire de dessin qu'une petite fenêtre.
+### Interface
+- Petite fenêtre : les cases deviennent des lignes, les boutons se rangent en grille et les réglages défilent.
+
 ## Version 1.54.0
 ### Nouveautés
 - Bouton « Comment faire ? » : dans la fenêtre de connexion, il montre en trois étapes et en images où trouver ton lien YouTube Studio, puis il le colle.
