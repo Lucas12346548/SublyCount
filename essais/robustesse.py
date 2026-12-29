@@ -57,7 +57,7 @@ else:
     # Fenêtres de Windows : enregistrer l'image, ouvrir un site, ouvrir l'aide. Elles demandent beaucoup de place dans la pile.
     dialogue = lambda: U.FindWindowW("SublyCountDialog", None)
     for _ in range(3):
-        clic(243, 515); attendre(dialogue, 3); time.sleep(.3); clic(424, 322, dialogue()); vu = attendre(lambda: U.FindWindowW("#32770", None), 8); time.sleep(2.5); h = U.FindWindowW("#32770", None); h and U.PostMessageW(h, 0x10, 0, 0); time.sleep(1); (h := dialogue()) and U.PostMessageW(h, 0x10, 0, 0); time.sleep(.5)
+        clic(243, 515); attendre(dialogue, 3); time.sleep(.3); clic(430, 400, dialogue()); vu = attendre(lambda: U.FindWindowW("#32770", None), 8); time.sleep(2.5); h = U.FindWindowW("#32770", None); h and U.PostMessageW(h, 0x10, 0, 0); time.sleep(1); (h := dialogue()) and U.PostMessageW(h, 0x10, 0, 0); time.sleep(.5)
         if p.poll() is not None: break
         clic(363, 515); attendre(dialogue, 3); time.sleep(.3); clic(520, 119, dialogue()); time.sleep(3); (h := dialogue()) and U.PostMessageW(h, 0x10, 0, 0); time.sleep(.5)
         if p.poll() is not None: break
@@ -77,7 +77,7 @@ def reglages(): clic(750, 515); time.sleep(.05); clic(750, 515); time.sleep(.05)
 def extension(): clic(750, 515); time.sleep(.1); clic(760, 377); vue(dialogue); fermer_dialogue(); clic(750, 515); time.sleep(.05)
 def notes(): clic(750, 515); time.sleep(.1); clic(560, 440); time.sleep(.3); U.PostMessageW(fenetre(), 0x100, 0x1B, 0); time.sleep(.25); clic(750, 515); time.sleep(.05)
 def tailles(): U.SetWindowPos(fenetre(), None, 0, 0, hasard.randrange(860, 1500), hasard.randrange(560, 1000), 0x16); time.sleep(.05)
-def image(): clic(243, 515); attendre(dialogue, 3); time.sleep(.2); clic(424, 322, dialogue()); vue(systeme); time.sleep(.8); h = systeme(); h and U.PostMessageW(h, 0x10, 0, 0); attendre(lambda: not systeme(), 5); fermer_dialogue()
+def image(): clic(243, 515); attendre(dialogue, 3); time.sleep(.2); clic(430, 400, dialogue()); vue(systeme); time.sleep(.8); h = systeme(); h and U.PostMessageW(h, 0x10, 0, 0); attendre(lambda: not systeme(), 5); fermer_dialogue()
 def chiffres(): nombre[0] += 1; time.sleep(1)
 if len(sys.argv) < 4:
     for f, n in ((liens, 30), (utiles, 30), (question, 30), (reglages, 60), (extension, 30), (notes, 30), (tailles, 60), (chiffres, 15), (image, 12)):
@@ -87,7 +87,7 @@ if len(sys.argv) < 4:
             verifier(False, f"{f.__name__} : ouverte {ouvertes[0]} fois sur {n + 2}"); from PIL import ImageGrab; pathlib.Path("captures").mkdir(exist_ok=True); ImageGrab.grab().save(f"captures/robustesse_{f.__name__}.png")
         verifier(f is image or (b["gdi"] - a["gdi"] < 12 and b["poignees"] - a["poignees"] < 25), f"{f.__name__} x{n} : images {a['gdi']} -> {b['gdi']}, poignées {a['poignees']} -> {b['poignees']}, mémoire {a['prive']:.1f} -> {b['prive']:.1f} Mo")
     # Quitter pendant qu'une fenêtre est ouverte.
-    for nom, ouvre in (("les liens", lambda: clic(243, 515)), ("une question", lambda: clic(770, 42)), ("l'enregistrement de l'image", lambda: (clic(243, 515), attendre(dialogue, 3), time.sleep(.3), clic(424, 322, dialogue()), attendre(systeme, 8), time.sleep(1)))):
+    for nom, ouvre in (("les liens", lambda: clic(243, 515)), ("une question", lambda: clic(770, 42)), ("l'enregistrement de l'image", lambda: (clic(243, 515), attendre(dialogue, 3), time.sleep(.3), clic(430, 400, dialogue()), attendre(systeme, 8), time.sleep(1)))):
         ouvre(); time.sleep(.5); U.PostMessageW(fenetre(), 0x10, 0, 0); ms = attendre(lambda: p.poll() is not None, 12); verifier(p.poll() == 0, f"quitter pendant {nom} : {ms} ms, code {p.poll()}"); p.poll() is None and p.kill(); time.sleep(1.5); p, *_ = lancer(); time.sleep(4)
 
 # Singe : clics, touches et tailles au hasard dans chaque fenêtre. Les questions sont refusées, les menus refermés.

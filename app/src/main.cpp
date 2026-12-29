@@ -185,9 +185,22 @@ static void SavePicture(Dialog& d, const Wide& from) {
 }
 static void LinksDialog() {
  if (!A.serverOk) { MessageBoxW(A.h, L"Le serveur local n'a pas pu démarrer. Ferme l'autre logiciel qui utilise le port 18765, puis relance SublyCount.", L"Liens OBS", MB_ICONWARNING); return; }
- Dialog d; Wide img = P().data + L"\\Images\\compteur-abonnes.png"; if (!Exists(img)) img = P().base + L"\\Images\\compteur-abonnes.png"; bool pic = LoadPicture(d, img, 272, 100); d.Create(A.h, "Liens OBS", 600, pic ? 400 : 246); Str url[2] = {"http://127.0.0.1:18765/1", "http://127.0.0.1:18765/2"}; bool copied[2] = {};
- d.refresh = [&] { std::vector<Item> v = {Txt(28, 20, 544, 42, "Un lien par chaîne, fond transparent. Dans OBS ou Streamlabs : source Navigateur, colle le lien, mets 500 en largeur et 150 en hauteur.", 13, Muted, Wrap)}; for (int i = 0; i < 2; i++) { v.push_back(Txt(28, 74 + i * 78, 400, 24, "Compte " + std::to_string(i + 1) + (A.day[i].last >= 0 ? " · " + Grouped(A.day[i].last) + " abonnés" : ""), 16, Text, Bold)); v.push_back(Btn(Copy0 + i, 468, 102 + i * 78, 104, 34, copied[i] ? "Copié" : "Copier", Primary)); } if (pic) { v.push_back(Txt(28, 240, 300, 24, "Image du compteur", 16, Text, Bold)); v.push_back({Picture, Rc(28, 272, 272, 100)}); v.push_back(Btn(Ok, 324, 300, 200, 44, d.result == 9 ? "Image enregistrée" : "Enregistrer l'image", Primary)); } d.Put(v); };
- for (int i = 0; i < 2; i++) d.Edit(28, 106 + i * 78, 430, url[i], true); d.click = [&](int id) { if (id == Ok) SavePicture(d, img); else if (CopyText(d.h, url[id - Copy0])) { copied[id - Copy0] = true; d.refresh(); } }; d.Run();
+ Dialog d; Wide img = P().data + L"\\Images\\compteur-abonnes.png"; if (!Exists(img)) img = P().base + L"\\Images\\compteur-abonnes.png"; bool pic = LoadPicture(d, img, 272, 100); d.Create(A.h, "Liens OBS", 600, pic ? 460 : 320);
+ Str url[2] = {"http://127.0.0.1:18765/1", "http://127.0.0.1:18765/2"}; int copied = -1; ULONGLONG since = 0;
+ d.refresh = [&] {
+  if (GetTickCount64() - since > 2500) copied = -1; // « Copié » s'efface tout seul
+  std::vector<Item> v = {Txt(28, 16, 544, 24, "Dans OBS ou Streamlabs, ajoute une source Navigateur et colle ton lien.", 14)}; int x = 28;
+  auto pill = [&](int left, int y, int w, const Str& t) { v.push_back({Box, Rc(left, y, w, 26), "", 14, Gray}); v.push_back(Txt(left, y, w, 26, t, 13, Muted, Center)); };
+  for (auto& p : {std::make_pair("Largeur 500", 96), std::make_pair("Hauteur 150", 98), std::make_pair("Fond transparent", 126)}) { pill(x, 46, p.second, p.first); x += p.second + 8; }
+  for (int i = 0; i < 2; i++) {
+   int y = 88 + i * 110; v.push_back({Box, Rc(24, y, 552, 98), "", 18, Card}); v.push_back(Txt(44, y + 12, 200, 26, "Compte " + std::to_string(i + 1), 16, Text, Bold)); if (A.day[i].last >= 0) pill(414, y + 12, 146, Grouped(A.day[i].last) + " abonnés");
+   v.push_back({Box, Rc(40, y + 46, 520, 40), "", 20, Gray}); v.push_back(Btn(Copy0 + i, 452, y + 49, 105, 34, copied == i ? "Copié" : "Copier", copied == i ? OnCard : Primary)); v.back().size = 14;
+  }
+  if (pic) { v.push_back({Box, Rc(24, 308, 552, 128), "", 18, Card}); v.push_back({Picture, Rc(38, 322, 272, 100)}); v.push_back(Txt(332, 322, 230, 24, "Image du compteur", 16, Text, Bold)); v.push_back(Txt(332, 346, 230, 22, "À placer derrière ton nombre.", 13, Muted)); v.push_back(Btn(Ok, 330, 380, 200, 40, d.result == 9 ? "Image enregistrée" : "Enregistrer l'image", Primary)); v.back().size = 14; }
+  d.Put(v);
+ };
+ for (int i = 0; i < 2; i++) d.Edit(58, 88 + i * 110 + 57, 380, url[i], true, true);
+ d.click = [&](int id) { if (id == Ok) SavePicture(d, img); else if (CopyText(d.h, url[id - Copy0])) { copied = id - Copy0; since = GetTickCount64(); d.refresh(); } }; d.Run();
 }
 static void UsefulDialog() {
  Dialog d; d.Create(A.h, "Liens utiles", 600, 244); const char *name[] = {"Cadre animé", "Manette"}, *url[] = {"https://theowoo.github.io/agbg/", "https://gamepadviewer.com/"}; bool copied[2] = {};

@@ -85,11 +85,11 @@ struct Screen {
     switch (t.kind) {
      case Label: c.Write(t.text, t.r, t.size, t.flags & Bold, t.color, (t.flags & Center ? DT_CENTER : DT_LEFT) | (t.flags & Wrap ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)); break;
      case Button: { bool p = t.flags & Primary; COLORREF f = p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, 18, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, std::min(16.f, (height - 4) / 2.f), f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, std::min(18.f, (height - 2) / 2.f), f); } c.Write(t.text, t.r, t.size, true, RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
-     case Box: c.Round(t.r, 12, t.color); break;
+     case Box: c.Round(t.r, t.size > 13 ? std::min(t.size * 1.f, height / 2.f) : 12.f, t.color); break;
      case Stat: { c.Round(t.r, 12, Card); size_t a = t.text.find('\n'), b = t.text.find('\n', a + 1); int l = t.r.left + 16, w = t.r.right - t.r.left - 28; c.Write(t.text.substr(0, a), Rc(l, t.r.top + 11, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); c.Write(t.text.substr(a + 1, b - a - 1), Rc(l, t.r.top + 31, w, 36), b - a > 17 ? 19 : 26, true, t.color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); c.Write(t.text.substr(b + 1), Rc(l, t.r.top + 70, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); break; }
      case Number: number.Paint(c, t.r); break;
      case Logo: if (logo) c.Pixels(logo, logoSize, logoSize, t.r.left, t.r.top); break;
-     case Picture: c.Round(t.r, 8, RGB(70, 70, 70)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
+     case Picture: c.Round(t.r, 14, RGB(58, 58, 58)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
      case Cross: { if (over || (keys && focus == t.id)) c.Round(t.r, height / 2.f, keys && focus == t.id ? RGB(90, 90, 90) : RGB(58, 58, 58)); if (icons) c.Mask(icons + 5 * 324, 18, (t.r.left + t.r.right) / 2 - 9, (t.r.top + t.r.bottom) / 2 - 9, over ? Text : Muted); break; }
      case Row: break; // dessinée par le panneau
      case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) c.Round(t.r, height / 2.f, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
@@ -146,7 +146,7 @@ struct Dialog : Screen {
   return DefWindowProcW(h, m, w, l);
  }
  void Field(HWND f) { SendMessageW(f, WM_SETFONT, (WPARAM)AllFonts().Get(14, false), TRUE); fields.push_back(f); }
- void Edit(int x, int y, int w, const Str& t, bool readOnly) { Field(CreateWindowExW(0, L"EDIT", W(t).c_str(), WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL | (readOnly ? ES_READONLY : 0), x, y, w, 26, h, nullptr, GetModuleHandleW(nullptr), nullptr)); }
+ void Edit(int x, int y, int w, const Str& t, bool readOnly, bool bare = false) { Field(CreateWindowExW(0, L"EDIT", W(t).c_str(), WS_CHILD | WS_VISIBLE | (bare ? 0 : WS_BORDER) | ES_AUTOHSCROLL | (readOnly ? ES_READONLY : 0), x, y, w, bare ? 20 : 26, h, nullptr, GetModuleHandleW(nullptr), nullptr)); }
  HWND List(int x, int y, int w) { HWND f = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST, x, y, w, 300, h, nullptr, GetModuleHandleW(nullptr), nullptr); static auto theme = (HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR))(void*)GetProcAddress(LoadLibraryW(L"uxtheme.dll"), "SetWindowTheme"); if (theme) theme(f, L"DarkMode_CFD", nullptr); Field(f); return f; }
  Str TextOf(size_t i) { int n = GetWindowTextLengthW(fields[i]); Wide v(n + 1, 0); GetWindowTextW(fields[i], &v[0], n + 1); v.resize(n); return U(v); }
  void Create(HWND own, const Str& title, int w, int ht) {

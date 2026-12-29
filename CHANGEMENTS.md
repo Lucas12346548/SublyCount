@@ -8,6 +8,10 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.50.0
+### Interface
+- Fenêtre « Liens OBS » : refaite avec des cartes et des champs arrondis, les réglages OBS en haut et le nombre d'abonnés à côté de chaque lien.
+
 ## Version 1.49.0
 ### Corrections de bugs
 - Appuis répétés : la même fenêtre pouvait s'ouvrir plusieurs fois l'une sur l'autre et garder de la mémoire.

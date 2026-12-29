@@ -22,6 +22,13 @@ x = Extension(); p, *_ = lancer(); photo("01_demarrage"); x.start(); x.vu.wait(2
 photo("02_quoi_de_neuf"); verifier(affiches() == 1, "les notes s'affichent après une mise à jour"); verifier(bool(session().get("NotesSeen")), "version retenue"); verifier(not (DATA / "maj/SublyCountSetup.exe").exists(), "ancien installateur effacé")
 molette(4); photo("03_defilement"); clic(272, 477); photo("04_historique"); touche(0x1B); photo("05_ferme")
 clic(103, 515, 2); im = photo("06_apercu"); verifier(bleu(im), "la page Studio s'affiche dans l'aperçu"); clic(103, 515, 1); verifier(not bleu(photo("07_apercu_ferme")), "l'aperçu se ferme")
+# Fenêtre « Liens OBS » : chaque bouton copie son lien.
+clic(243, 515); D = U.FindWindowW("SublyCountDialog", None); verifier(bool(D), "la fenêtre Liens OBS s'ouvre")
+for i in range(2):
+    subprocess.run(["powershell", "-NoProfile", "-c", "Set-Clipboard vide"]); [U.PostMessageW(D, m, k, (154 + i * 110) << 16 | 500) for m, k in ((0x200, 0), (0x201, 1), (0x202, 0))]; time.sleep(.8)
+    if not i: r = w.RECT(); U.GetWindowRect(D, ctypes.byref(r)); ImageGrab.grab((r.left, r.top, r.right, r.bottom)).save(S / "07b_liens_obs.png")
+    lu = subprocess.run(["powershell", "-NoProfile", "-c", "Get-Clipboard"], capture_output=True, text=True).stdout.strip(); verifier(lu == f"http://127.0.0.1:18765/{i + 1}", f"le bouton du compte {i + 1} copie {lu}")
+time.sleep(3.5); r = w.RECT(); U.GetClientRect(D, ctypes.byref(r)); q = w.POINT(0, 0); U.ClientToScreen(D, ctypes.byref(q)); ImageGrab.grab((q.x, q.y, q.x + r.right, q.y + r.bottom)).save(S / "07c_liens_obs.png"); U.PostMessageW(D, 0x10, 0, 0); time.sleep(.7)
 clic(750, 515); photo("08_reglages"); clic(560, 440); photo("09_historique_reglages"); touche(0x0D); clic(788, 172, 2.5); photo("10_pause"); verifier(session()["ObsPaused"] is True and not state()["live"], "OBS en pause, réglage écrit")
 fermer(p); time.sleep(3); (T / "lancements.txt").unlink(missing_ok=True)
 x.finir(); x = Extension(); p, *_ = lancer(); x.start(); x.vu.wait(20); time.sleep(6); photo("11_relance"); verifier(affiches() == 1, "les notes ne reviennent pas"); verifier(not state()["live"], "la pause est gardée après une relance")
