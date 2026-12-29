@@ -33,7 +33,11 @@ else:
 
     subprocess.run(["taskkill", "/f", "/im", "brave.exe"], capture_output=True); time.sleep(1); clic(750, 515); time.sleep(.6); clic(760, 245); ms = attendre(lambda: pages() > 0, 15); verifier(ms is not None, f"page Studio rouverte et intégrée en {ms} ms"); clic(750, 515); time.sleep(6)
 
-    U.PostMessageW(fenetre(), 0x10, 0, 0); time.sleep(.15); q, vis, serveur = lancer(); time.sleep(4); verifier(len(pids("SublyCount.exe")) == 1 and state() is not None, f"fermé puis relancé aussitôt : fenêtre en {round(vis or 0)} ms, serveur en {round(serveur or 0)} ms"); x.finir(); fermer(q); time.sleep(2)
+    U.PostMessageW(fenetre(), 0x10, 0, 0); time.sleep(.15); q, vis, serveur = lancer(); time.sleep(4); verifier(len(pids("SublyCount.exe")) == 1 and state() is not None, f"fermé puis relancé aussitôt : fenêtre en {round(vis or 0)} ms, serveur en {round(serveur or 0)} ms"); 
+    # Dix fois de suite, à des moments différents de la fermeture : le port doit toujours revenir.
+    rates_port = 0
+    for k in range(10): U.PostMessageW(fenetre(), 0x10, 0, 0); time.sleep(.05 + .28 * k); q, vis, serveur = lancer(); rates_port += serveur is None; time.sleep(1.5)
+    verifier(rates_port == 0, f"dix relances à différents moments de la fermeture : {rates_port} sans serveur"); x.finir(); fermer(q); time.sleep(2)
 
     tenu = socket.socket(); tenu.setsockopt(socket.SOL_SOCKET, -5, 1); tenu.bind(("127.0.0.1", 18765)); tenu.listen(1); threading.Timer(.7, tenu.close).start()  # -5 : SO_EXCLUSIVEADDRUSE
     p, *_ = lancer(); verifier((state() or {}).get("live") is True, "port encore pris au lancement : le serveur démarre dès qu'il se libère"); fermer(p); time.sleep(2)

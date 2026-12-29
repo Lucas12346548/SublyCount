@@ -7,7 +7,7 @@
 #define EXTENSION "2.22.0"
 enum View { Counter, Preview, Settings };
 enum { WM_LIVE = WM_APP + 1, WM_TRAY, WM_SHOWME, WM_UPDATE, WM_READY, TickTimer = 1, FrameTimer, CloseTimer, TrimTimer, UpdateTimer, StartTimer, WakeTimer, NotesTimer };
-enum Id { Slot0 = 1, Slot1, Disconnect, Connect, Install, ShowPreview, ObsLinks, UsefulLinks, Update, OpenSettings, AutoStart, Broadcast, Help, More, Extension, NewVersion, History, Reopen0 = 40, Reopen1, Ok = 60, Cancel, Alt, Copy0 = 70, Open0 = 80 };
+enum Id { Slot0 = 1, Slot1, Disconnect, Connect, Install, ShowPreview, ObsLinks, UsefulLinks, Update, OpenSettings, AutoStart, Broadcast, Help, More, Extension, NewVersion, History, Reopen0 = 40, Reopen1, Ok = 60, Cancel, Alt, Copy0 = 70, Open0 = 80, Pick0 = 100 };
 
 struct Source { HWND host = nullptr, win = nullptr; LONG_PTR style = 0; bool external = false, adopted = false, own = false, detached = false, leaving = false; i64 live = 0, opened = 0, launched = 0, tried = 0, shown = 0, again = 0; int tries = 0; Str browser, profile, error, log, last, lastNote; i64 lastDay = 0, gainAt = 0, gain = 0, lastAt = 0; };
 struct App {
@@ -144,11 +144,35 @@ static void SetView(View v) { bool left = A.view == Preview && v != Preview; A.v
 static void Link1(int i, const Str& channel, const Str& url) { Source& s = A.src[i]; if (!channel.empty() && A.day[i].channel != channel) { A.day[i] = DayCount(); if (i == A.slot) A.ui.number.Show(-1); SaveDay(); } /* autre chaîne : son nombre n'est pas encore connu */ s.external = true; s.detached = false; s.error.clear(); s.live = 0; s.last.clear(); s.lastNote.clear(); s.lastAt = s.lastDay = s.gainAt = s.gain = 0; { Hold x; if (!channel.empty()) A.link.Assign(channel, i, url); else A.link.Forget(i); A.link.token[i] = RandomHex(16); A.link.embed[i].clear(); A.link.expired[i] = false; A.filter[i].Reset(); A.ext[i] = {}; } s.tries = 0; s.again = 0; A.started = Now(); SaveLink(); SaveSession(); Publish(); }
 static void ConnectDialog(int i) {
  std::vector<Profile> list = FindProfiles(true); if (list.empty()) { MessageBoxW(A.h, L"Aucun navigateur compatible trouvé sur ce PC. Installe Brave, Chrome, Edge, Opera ou Vivaldi, ouvre-le une fois, puis réessaie.", L"SublyCount", MB_ICONINFORMATION); return; }
- Dialog d; d.Create(A.h, "Connecter le compte " + std::to_string(i + 1), 560, 330); std::vector<Item> v = {Txt(28, 24, 504, 24, "Navigateur où tu es déjà connecté à YouTube"), Txt(28, 108, 504, 24, "Lien ou identifiant de ta chaîne (commence par UC)"), Txt(28, 172, 504, 56, "Tu le trouves dans l'adresse de YouTube Studio. Tu peux laisser vide : ouvre alors le compteur d'abonnés dans Studio et le logiciel reconnaîtra la chaîne.", 13, Muted, Wrap), Btn(Ok, 28, 246, 200, 50, "Connecter", Primary), Btn(Cancel, 242, 253, 120, 36, "Annuler")}; d.Put(v);
- HWND box = d.List(28, 52, 504); int pick = 0; for (size_t k = 0; k < list.size(); k++) { SendMessageW(box, CB_ADDSTRING, 0, (LPARAM)W(list[k].browser + " · " + list[k].title).c_str()); if (U(list[k].exe) == A.src[i].browser && list[k].folder == A.src[i].profile) pick = (int)k; } SendMessageW(box, CB_SETCURSEL, pick, 0);
- Str known = ChannelOf(i); d.Edit(28, 136, 504, known, false); Str channel;
- d.click = [&](int id) { if (id == Cancel) { d.done = true; return; } Str t = d.TextOf(1); while (!t.empty() && t.back() == ' ') t.pop_back(); channel = ChannelIn(t); if (!t.empty() && channel.empty()) { MessageBoxW(d.h, L"Identifiant non reconnu. Il commence par UC et contient 24 caractères.", L"Chaîne", MB_ICONINFORMATION); return; } pick = (int)SendMessageW(box, CB_GETCURSEL, 0, 0); if (pick >= 0 && list[pick].browser == "Firefox") { MessageBoxW(d.h, L"Firefox ne marche pas avec SublyCount : l'extension qui lit le nombre n'existe pas pour lui. Choisis Brave, Chrome, Edge, Opera ou Vivaldi.", L"Navigateur non compatible", MB_ICONINFORMATION); return; } d.result = 1; d.done = true; };
- if (!d.Run(Ok) || pick < 0) return; A.src[i].browser = U(list[pick].exe); A.src[i].profile = list[pick].folder; Link1(i, channel, channel.empty() ? "" : UrlFor(channel)); if (!Open(i)) MessageBoxW(A.h, L"Le navigateur n'a pas pu s'ouvrir.", L"SublyCount", MB_ICONWARNING); Refresh();
+ // Six navigateurs par page, en deux colonnes. Au-delà, un bouton montre les suivants.
+ const int n = (int)list.size(), per = 6; int pick = 0, page = 0; for (int k = 0; k < n; k++) if (U(list[k].exe) == A.src[i].browser && list[k].folder == A.src[i].profile) pick = k; page = pick / per;
+ const int rows = (std::min(n, per) + 1) / 2, low = 152 + rows * 64; std::vector<HICON> icons(n); for (int k = 0; k < n; k++) if (PrivateExtractIconsW(list[k].exe.c_str(), 0, 28, 28, &icons[k], nullptr, 1, 0) != 1) icons[k] = nullptr;
+ Dialog d; d.Create(A.h, "Connecter le compte " + std::to_string(i + 1), 600, low + 226); d.logo = A.ui.logo; d.logoSize = A.ui.logoSize; Str channel;
+ d.sketch = [&](Canvas& c, const Item& t) { // un navigateur : son icône, son nom, son profil
+  int k = t.id - Pick0, x = t.r.left, y = t.r.top, w = t.r.right - x; if (k < 0 || k >= n) return; bool on = t.size, over = d.hot == t.id; COLORREF edge = d.keys && d.focus == t.id ? (COLORREF)Text : on ? RGB(230, 0, 46) : over ? RGB(74, 74, 74) : (COLORREF)Gray;
+  c.Round(t.r, 14, edge); c.Round(Rc(x + 2, y + 2, w - 4, 52), 12, on ? RGB(52, 30, 35) : over ? RGB(52, 52, 52) : (COLORREF)Gray);
+  if (icons[k]) { GdiFlush(); DrawIconEx(c.dc, x + 14, y + 14, icons[k], 28, 28, 0, nullptr, DI_NORMAL); } else { c.Round(Rc(x + 14, y + 14, 28, 28), 8, RGB(74, 74, 74)); c.Write(list[k].browser.substr(0, 1), Rc(x + 14, y + 14, 28, 28), 14, true, Text, DT_CENTER | DT_VCENTER | DT_SINGLELINE); }
+  const UINT one = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS; c.Write(list[k].browser, Rc(x + 54, y + 9, w - 94, 20), 15, true, Text, one); c.Write(list[k].title, Rc(x + 54, y + 29, w - 94, 18), 12, false, Muted, one);
+  RECT dot = Rc(x + w - 32, y + 19, 18, 18); c.Round(dot, 9, on ? RGB(230, 0, 46) : RGB(96, 96, 96)); InflateRect(&dot, on ? -5 : -2, on ? -5 : -2); c.Round(dot, on ? 4.f : 7.f, on ? RGB(255, 255, 255) : over ? RGB(52, 52, 52) : (COLORREF)Gray);
+ };
+ d.refresh = [&] {
+  auto badge = [](std::vector<Item>& v, int y, int k, const char* title) { v.push_back({Box, Rc(40, y, 26, 26), "", 14, RGB(230, 0, 46)}); v.push_back(Txt(40, y, 26, 26, std::to_string(k), 14, RGB(255, 255, 255), Bold | Center)); v.push_back(Txt(76, y, 300, 26, title, 16, Text, Bold)); };
+  std::vector<Item> v = {{Logo, Rc(28, 22, 44, 44)}, Txt(86, 18, 480, 28, "Connecte le compte " + std::to_string(i + 1), 20, Text, Bold), Txt(86, 46, 480, 22, "Deux étapes. Le logiciel ne te demande jamais ton mot de passe.", 13, Muted), {Box, Rc(24, 86, 552, rows * 64 + 58), "", 18, Card}};
+  badge(v, 98, 1, "Où es-tu connecté à YouTube ?"); if (n > per) v.push_back(Btn(Alt, 440, 95, 120, 32, "Voir la suite", OnCard));
+  for (int k = page * per; k < std::min(n, (page + 1) * per); k++) { int at = k - page * per; v.push_back({Sketch, Rc(40 + at % 2 * 264, 134 + at / 2 * 64, 256, 56), list[k].title, k == pick, Text, 0, Pick0 + k}); }
+  v.push_back({Box, Rc(24, low + 4, 552, 150), "", 18, Card}); badge(v, low + 16, 2, "Lien YouTube Studio"); v.push_back({Box, Rc(256, low + 17, 88, 24), "", 14, Gray}); v.push_back(Txt(256, low + 17, 88, 24, "facultatif", 12, Muted, Center));
+  v.push_back({Box, Rc(40, low + 52, 520, 40), "", 14, Gray}); v.push_back(Btn(Copy0, 462, low + 55, 95, 34, "Coller", OnCard)); v.push_back(Txt(40, low + 102, 520, 42, "C'est l'adresse de ta page YouTube Studio : studio.youtube.com/channel/UC…\nTu peux laisser vide : le logiciel reconnaît ta chaîne tout seul.", 13, Muted, Wrap));
+  v.push_back(Btn(Cancel, 248, low + 168, 130, 42, "Annuler")); v.push_back(Btn(Ok, 388, low + 168, 188, 42, "Connecter", Primary)); d.Put(v);
+ };
+ d.Edit(54, low + 63, 396, ChannelOf(i), false, true);
+ d.click = [&](int id) {
+  if (id == Cancel) { d.done = true; return; } if (id >= Pick0) { pick = id - Pick0; d.refresh(); return; } if (id == Alt) { page = (page + 1) * per < n ? page + 1 : 0; d.refresh(); return; }
+  if (id == Copy0) { SendMessageW(d.fields[0], EM_SETSEL, 0, -1); SendMessageW(d.fields[0], WM_PASTE, 0, 0); SetFocus(d.fields[0]); return; }
+  Str t = d.TextOf(0); while (!t.empty() && t.back() == ' ') t.pop_back(); channel = ChannelIn(t); if (!t.empty() && channel.empty()) { MessageBoxW(d.h, L"Identifiant non reconnu. Il commence par UC et contient 24 caractères.", L"Chaîne", MB_ICONINFORMATION); return; }
+  if (list[pick].browser == "Firefox") { MessageBoxW(d.h, L"Firefox ne marche pas avec SublyCount : l'extension qui lit le nombre n'existe pas pour lui. Choisis Brave, Chrome, Edge, Opera ou Vivaldi.", L"Navigateur non compatible", MB_ICONINFORMATION); return; } d.result = 1; d.done = true;
+ };
+ int answer = d.Run(Ok); for (HICON k : icons) if (k) DestroyIcon(k);
+ if (!answer) return; A.src[i].browser = U(list[pick].exe); A.src[i].profile = list[pick].folder; Link1(i, channel, channel.empty() ? "" : UrlFor(channel)); if (!Open(i)) MessageBoxW(A.h, L"Le navigateur n'a pas pu s'ouvrir.", L"SublyCount", MB_ICONWARNING); Refresh();
 }
 static void ConnectOrOpen(int i) { A.src[i].tries = 0; A.src[i].again = 0; if (Expired(i) && A.src[i].adopted && IsWindow(A.src[i].win)) { A.slot = i; A.ui.number.Show(A.day[i].last); SetView(Preview); return; } if (!A.src[i].external) { A.slot = i; ConnectDialog(i); return; } if (!Open(i)) { MessageBoxW(A.h, L"Navigateur introuvable. Choisis-le à nouveau.", L"SublyCount", MB_ICONINFORMATION); ConnectDialog(i); } Refresh(); }
 static HWND leavingWindow[2];
@@ -164,12 +188,57 @@ static void AskChannel() {
 }
 
 // ---------------------------------------------------------------- fenêtres secondaires
+// Le navigateur du compte lié, sinon le premier trouvé. Rend l'adresse de sa page des extensions.
+static Str ExtensionsPage(Wide& exe, Str& prof) {
+ exe.clear(); for (auto& x : A.src) if (!x.browser.empty()) { exe = W(x.browser); prof = x.profile; break; }
+ if (exe.empty()) { auto l = FindProfiles(); if (!l.empty()) { exe = l[0].exe; prof = l[0].folder; } }
+ Str n = FileStem(exe); return Str(exe.empty() ? "brave" : n == "brave" ? "brave" : n == "msedge" ? "edge" : n == "vivaldi" ? "vivaldi" : n == "opera" || n == "launcher" ? "opera" : "chrome") + "://extensions";
+}
+// Flèche de souris, bords lissés : seize essais par point.
+static void Pointer(Canvas& c, int x, int y) {
+ static BYTE m[24 * 24]; static bool made = false;
+ if (!made) { made = true; const float p[][2] = {{1, 1}, {1, 18}, {5, 14.4f}, {7.6f, 20.6f}, {10.6f, 19.3f}, {8, 13.3f}, {13.4f, 13.3f}}; for (int Y = 0; Y < 24; Y++) for (int X = 0; X < 24; X++) { int n = 0; for (int k = 0; k < 16; k++) { float px = X + (k % 4 + .5f) / 4, py = Y + (k / 4 + .5f) / 4; bool in = false; for (int a = 0, b = 6; a < 7; b = a++) if ((p[a][1] > py) != (p[b][1] > py) && px < (p[b][0] - p[a][0]) * (py - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) in = !in; n += in; } m[Y * 24 + X] = (BYTE)(n * 255 / 16); } }
+ for (int k = 0; k < 9; k++) if (k != 4) c.Mask(m, 24, x + k % 3 - 1, y + k / 3 - 1, RGB(0, 0, 0)); c.Mask(m, 24, x, y, RGB(255, 255, 255));
+}
+// Dessin d'une étape : ce que l'utilisateur doit voir à l'écran, avec l'endroit à utiliser entouré en rouge.
+static void DrawStep(Canvas& c, const Item& t) {
+ const COLORREF frame = RGB(58, 58, 58), page = RGB(38, 38, 38), bar = RGB(50, 50, 50), faint = RGB(74, 74, 74); int x = t.r.left, y = t.r.top, w = t.r.right - x, h = t.r.bottom - y; const UINT mid = DT_CENTER | DT_VCENTER | DT_SINGLELINE, left = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+ auto ring = [&](RECT r, float radius) { RECT o = r; InflateRect(&o, 4, 4); c.Round(o, radius + 4, Red); InflateRect(&o, -2, -2); c.Round(o, radius + 2, page); };
+ c.Round(t.r, 14, frame); c.Round(Rc(x + 1, y + 1, w - 2, h - 2), 13, page); c.Round(Rc(x + 1, y + 1, w - 2, 30), 13, bar); c.Fill(Rc(x + 1, y + 18, w - 2, 14), bar);
+ if (t.size < 3) { for (int k = 0; k < 3; k++) c.Round(Rc(x + 11 + k * 11, y + 13, 7, 7), 3.5f, faint); c.Round(Rc(x + 50, y + 7, w - 62, 19), 9.5f, page); c.Write(t.text, Rc(x + 60, y + 7, w - 82, 19), 11, false, Muted, left); }
+ if (t.size == 1) {
+  c.Round(Rc(x + 14, y + 51, 22, 7), 3.5f, faint); RECT s = Rc(x + w - 44, y + 46, 30, 16); RECT zone = Rc(x + w - 165, y + 43, 155, 22); ring(zone, 11); c.Write("Mode développeur", Rc(x + w - 159, y + 43, 114, 22), 11, false, Text, left); c.Round(s, 8, RGB(230, 0, 46)); c.Round(Rc(s.right - 14, s.top + 2, 12, 12), 6, RGB(255, 255, 255));
+  for (int k = 0; k < 2; k++) { int X = x + 14 + k * ((w - 36) / 2 + 8), W0 = (w - 36) / 2; c.Round(Rc(X, y + 82, W0, 34), 8, bar); c.Round(Rc(X + 8, y + 90, 18, 18), 5, faint); c.Round(Rc(X + 32, y + 92, W0 - 44, 5), 2.5f, faint); c.Round(Rc(X + 32, y + 102, W0 - 60, 5), 2.5f, frame); }
+  Pointer(c, x + w - 26, y + 58);
+ } else if (t.size == 2) {
+  RECT b = Rc(x + 9, y + 44, w - 18, 26); ring(b, 13); c.Round(b, 13, faint); c.Write("Charger l'extension non empaquetée", b, 10, false, Text, mid);
+  for (int k = 0; k < 2; k++) { int W0 = (w - 36) / 2; RECT o = Rc(x + 14 + k * (W0 + 8), y + 84, W0, 22); c.Round(o, 11, bar); c.Round(Rc(o.left + 16, y + 92, W0 - 32, 6), 3, faint); }
+  Pointer(c, x + w - 50, y + 65);
+ } else {
+  RECT p = Rc(x + 14, y + 40, w - 28, 24); c.Write("Sélectionne le dossier", Rc(x + 14, y + 1, w - 40, 30), 11, true, Text, left); ring(p, 8); c.Round(p, 8, RGB(24, 24, 24)); c.Write(t.text, Rc(p.left + 9, p.top, w - 46, 24), 11, false, Text, left);
+  c.Round(Rc(x + 16, y + 80, 14, 8), 3, Amber); c.Round(Rc(x + 16, y + 83, 28, 19), 4, Amber); c.Write("Extension", Rc(x + 16, y + 102, 60, 16), 11, false, Muted, left);
+  RECT b = Rc(x + w - 136, y + 87, 122, 24); ring(b, 12); c.Round(b, 12, faint); c.Write("Sélectionner un dossier", b, 10, true, Text, mid); Pointer(c, x + w - 34, y + 105);
+ }
+}
 static void ExtensionDialog() {
- Dialog d; d.Create(A.h, "Extension du navigateur", 640, 414); Wide folder = P().data + L"\\Extension";
- d.refresh = [&] { Str ver; bool on; { Hold x; ver = A.link.client; on = Now() - A.link.seen < 20000; } bool ok = on && ver == EXTENSION; std::vector<Item> v = {Txt(28, 20, 584, 28, ok ? "Extension connectée et à jour" : on ? "Extension " + ver + " connectée, version " EXTENSION " attendue" : "Extension pas encore connectée", 18, ok ? Green : Amber, Bold), Txt(28, 58, 584, 212, "À faire une seule fois, dans le navigateur où tu es connecté à YouTube :\n\n1. Ouvre la page des extensions. Supprime l'ancienne version si elle est là, puis active le Mode développeur.\n2. Clique sur Charger l'extension non empaquetée.\n3. Colle le chemin copié dans la barre d'adresse, appuie sur Entrée, puis clique sur Sélectionner un dossier.\n\nElle se met ensuite à jour toute seule. Elle lit seulement le nombre d'abonnés et le dernier abonné public dans YouTube Studio.", 14, Text, Wrap), Btn(Ok, 28, 284, 286, 48, "Ouvrir la page des extensions", Primary), Btn(Copy0, 326, 284, 286, 48, d.result == 7 ? "Chemin copié" : "Copier le chemin du dossier", Primary), Btn(Alt, 28, 352, 180, 34, "Ouvrir le dossier"), Btn(Cancel, 492, 352, 120, 34, "Fermer")}; d.Put(v); };
+ Dialog d; d.Create(A.h, "Extension du navigateur", 780, 488); Wide folder = P().data + L"\\Extension", exe; Str prof, page = ExtensionsPage(exe, prof); d.logo = A.ui.logo; d.logoSize = A.ui.logoSize; d.sketch = DrawStep;
+ d.refresh = [&] {
+  Str ver; bool on; { Hold x; ver = A.link.client; on = Now() - A.link.seen < 20000; } bool ok = on && ver == EXTENSION; const unsigned main = ok ? OnCard : Primary; const int w = 236;
+  std::vector<Item> v = {{Logo, Rc(28, 22, 44, 44)}, Txt(86, 18, 660, 28, ok ? "L'extension est prête" : "Ajoute l'extension à ton navigateur", 20, Text, Bold), Txt(86, 46, 660, 22, ok ? "● Connectée et à jour. Tu n'as rien à faire." : on ? "● Version " + ver + " connectée, version " EXTENSION " attendue. Supprime l'ancienne, puis suis les trois étapes." : "● Pas encore connectée. Trois étapes, une seule fois.", 13, ok ? Green : Amber)};
+  const struct { const char *title, *text; Str art, button; int id; } step[] = {
+   {"Mode développeur", "Ouvre la page des extensions. Active l'interrupteur en haut à droite. Si une ancienne version est là, supprime-la.", page, "Ouvrir la page", Ok},
+   {"Charge l'extension", "Copie le chemin du dossier ici. Puis clique sur ce bouton dans le navigateur.", page, d.result == 7 ? "Chemin copié" : "Copier le chemin", Copy0},
+   {"Choisis le dossier", "Colle le chemin dans la barre du haut avec Ctrl + V. Appuie sur Entrée, puis sur Sélectionner un dossier.", "…\\sublycount\\Extension", "Ouvrir le dossier", Alt}};
+  for (int i = 0; i < 3; i++) {
+   int x = 24 + i * (w + 12), y = 86; v.push_back({Box, Rc(x, y, w, 324), "", 18, Card}); v.push_back({Sketch, Rc(x + 12, y + 12, w - 24, 128), step[i].art, i + 1});
+   v.push_back({Box, Rc(x + 14, y + 154, 26, 26), "", 14, RGB(230, 0, 46)}); v.push_back(Txt(x + 14, y + 154, 26, 26, std::to_string(i + 1), 14, RGB(255, 255, 255), Bold | Center)); v.push_back(Txt(x + 50, y + 154, w - 60, 26, step[i].title, 16, Text, Bold));
+   v.push_back(Txt(x + 16, y + 188, w - 30, 76, step[i].text, 13, Muted, Wrap)); v.push_back(Btn(step[i].id, x + 12, y + 272, w - 24, 40, step[i].button, i == 2 ? (unsigned)OnCard : main));
+  }
+  v.push_back(Txt(28, 424, 590, 44, "Elle se met ensuite à jour toute seule. Elle lit seulement le nombre d'abonnés et le dernier abonné dans YouTube Studio, jamais ton mot de passe.", 13, Muted, Wrap)); v.push_back(Btn(Cancel, 636, 428, 120, 36, "Fermer")); d.Put(v);
+ };
  d.click = [&](int id) {
   if (id == Cancel) d.done = true; else if (id == Copy0) { if (CopyText(d.h, U(folder))) d.result = 7; d.refresh(); } else if (id == Alt) OpenLink(d.h, folder);
-  else { Source* s = nullptr; for (auto& x : A.src) if (!x.browser.empty()) { s = &x; break; } Wide exe; Str prof; if (s) { exe = W(s->browser); prof = s->profile; } else { auto l = FindProfiles(); if (!l.empty()) { exe = l[0].exe; prof = l[0].folder; } } if (exe.empty()) return; Str n = FileStem(exe), scheme = n == "brave" ? "brave" : n == "msedge" ? "edge" : n == "vivaldi" ? "vivaldi" : n == "opera" || n == "launcher" ? "opera" : "chrome"; Wide a = W((ProfileName(prof) ? "--profile-directory=\"" + prof + "\" " : Str()) + scheme + "://extensions"); ShellExecuteW(d.h, L"open", exe.c_str(), a.c_str(), nullptr, SW_SHOWNORMAL); }
+  else { page = ExtensionsPage(exe, prof); if (exe.empty()) { MessageBoxW(d.h, L"Aucun navigateur compatible trouvé. Installe Brave, Chrome, Edge, Opera ou Vivaldi, ouvre-le une fois, puis réessaie.", L"Extension du navigateur", MB_ICONINFORMATION); return; } Wide a = W((ProfileName(prof) ? "--profile-directory=\"" + prof + "\" " : Str()) + page); ShellExecuteW(d.h, L"open", exe.c_str(), a.c_str(), nullptr, SW_SHOWNORMAL); }
  }; d.Run();
 }
 static bool LoadPicture(Dialog& d, const Wide& file, int w, int h) {
@@ -348,5 +417,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int show) {
  if (HANDLE t = CreateThread(nullptr, 0, Prepare, nullptr, 0, nullptr)) CloseHandle(t); else Prepare(nullptr);
  A.taskbar = RegisterWindowMessageW(L"TaskbarCreated"); Tray(NIM_ADD); SetTimer(A.h, TickTimer, 1000, nullptr); SetTimer(A.h, TrimTimer, 4000, nullptr); if (UpdatesOn()) SetTimer(A.h, UpdateTimer, 10000, nullptr);
  if (!A.serverOk) MessageBoxW(A.h, L"Le port local 18765 est déjà utilisé. Ferme l'autre logiciel, puis relance SublyCount.", L"SublyCount", MB_ICONWARNING);
- MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } CloseHandle(one); ExitProcess(0);
+ MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); } closesocket(A.server.listener); CloseHandle(one); ExitProcess(0); // le port avant la place
 }

@@ -8,6 +8,11 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.53.0
+### Interface
+- Fenêtre de connexion : refaite avec des cartes arrondies. Chaque navigateur a son icône et se choisit d'un clic, et un bouton colle le lien de ta page YouTube Studio.
+- Fenêtre « Extension du navigateur » : refaite avec trois cartes. Chaque étape a un dessin de l'écran, avec l'endroit où cliquer entouré en rouge.
+
 ## Version 1.52.0
 ### Corrections de bugs
 - Fermer puis relancer aussitôt : le port d'OBS pouvait être encore pris, et OBS ne recevait plus rien. Le logiciel le redemande maintenant tout seul.

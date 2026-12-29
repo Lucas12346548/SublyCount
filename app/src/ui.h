@@ -4,7 +4,7 @@
 #include "system.h"
 #include <cmath>
 enum : COLORREF { Back = RGB(15, 15, 15), Card = RGB(28, 28, 28), Text = RGB(241, 241, 241), Muted = RGB(170, 170, 170), Red = RGB(255, 0, 51), Amber = RGB(255, 190, 60), Green = RGB(62, 207, 112), Gray = RGB(42, 42, 42) };
-enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row };
+enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row, Sketch };
 enum : unsigned { Center = 1, Wrap = 2, Bold = 4, Primary = 8, OnCard = 16 };
 struct Item { Kind kind; RECT r; Str text; int size = 13; COLORREF color = Text; unsigned flags = 0; int id = 0; bool operator==(const Item& o) const { return kind == o.kind && EqualRect(&r, &o.r) && text == o.text && size == o.size && color == o.color && flags == o.flags && id == o.id; } };
 inline RECT Rc(int x, int y, int w, int h) { return {x, y, x + w, y + h}; }
@@ -72,7 +72,7 @@ struct Screen {
  HWND h = nullptr; std::vector<Item> items; int hot = 0, pressed = 0, focus = 0; bool keys = false;
  std::vector<Item> top; bool modal = false; std::function<void(Canvas&)> over; std::function<bool(UINT, WPARAM, LPARAM)> first; // panneau posé sur l'écran : ses éléments, son dessin, ses messages
  std::vector<Item>& Active() { return modal ? top : items; }
- Rolling number; const BYTE* icons = nullptr; const BYTE* logo = nullptr; int logoSize = 0; std::vector<BYTE> picture; int pw = 0, ph = 0; std::function<void(int)> click;
+ Rolling number; const BYTE* icons = nullptr; const BYTE* logo = nullptr; int logoSize = 0; std::vector<BYTE> picture; int pw = 0, ph = 0; std::function<void(int)> click; std::function<void(Canvas&, const Item&)> sketch;
  // Une action à la fois : un double appui, ou un appui reçu pendant qu'une autre fenêtre est ouverte, ne la lance pas deux fois.
  bool busy = false;
  void Act(int id) { if (!click || busy || !IsWindowEnabled(h)) return; busy = true; click(id); busy = false; }
@@ -96,6 +96,7 @@ struct Screen {
      case Picture: c.Round(t.r, 14, RGB(58, 58, 58)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
      case Cross: { if (over || (keys && focus == t.id)) c.Round(t.r, height / 2.f, keys && focus == t.id ? RGB(90, 90, 90) : RGB(58, 58, 58)); if (icons) c.Mask(icons + 5 * 324, 18, (t.r.left + t.r.right) / 2 - 9, (t.r.top + t.r.bottom) / 2 - 9, over ? Text : Muted); break; }
      case Row: break; // dessinée par le panneau
+     case Sketch: if (sketch) sketch(c, t); break;
      case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) c.Round(t.r, height / 2.f, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
     }
  }

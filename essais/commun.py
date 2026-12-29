@@ -12,7 +12,7 @@ CH = ["UC" + "a" * 22, "UC" + "b" * 22]; nombre = [3157, 127]
 url = lambda c: f"https://studio.youtube.com/channel/{c}/analytics/tab-overview/period-default/explore?entity_type=CHANNEL&entity_id={c}&time_period=4_weeks&explore_type=SUBSCRIBERS"
 BR = L / "BraveSoftware/Brave-Browser"; BRAVE = BR / "Application/brave.exe"
 def prepare():
-    (BR / "Application").mkdir(parents=True, exist_ok=True); (BR / "User Data/Default").mkdir(parents=True, exist_ok=True); (BR / "User Data/Local State").write_text('{"profile":{"info_cache":{"Default":{"name":"Essai"}}}}')
+    (BR / "Application").mkdir(parents=True, exist_ok=True); (BR / "User Data/Default").mkdir(parents=True, exist_ok=True); (BR / "User Data/Local State").write_text('{"profile":{"info_cache":{"Default":{"name":"Profil principal"}}}}')
     subprocess.check_call(["gcc", "-O2", "-municode", "-mwindows", "-o", str(BRAVE), str(pathlib.Path(__file__).with_name("faux_navigateur.c"))])
     DATA.mkdir(exist_ok=True)
     (DATA / "session-comptes.json").write_text(json.dumps({"AutoStart": True, "Shown": 0, "Sources": [{"External": True, "BrowserExecutable": str(BRAVE), "ChromeProfile": "Default"}] * 2}))
