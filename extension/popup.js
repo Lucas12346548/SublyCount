@@ -3,7 +3,7 @@ const REASONS = {
   open_live_counter: 'Page du compteur en direct non reconnue.',
   not_found: 'Compteur en direct reconnu, nombre illisible.',
   ambiguous: 'Plusieurs grands nombres : rien n’est envoyé.',
-  opening: 'Ouverture du compteur…', no_page: 'Onglet en cours de chargement.'
+  no_page: 'Onglet en cours de chargement.'
 };
 const APP = { pending: 'En attente : choisis le compte dans SublyCount.', ignored: 'Chaîne ignorée dans SublyCount.' };
 const short = id => id.slice(0, 6) + '…' + id.slice(-4);
@@ -47,7 +47,7 @@ async function active() {
 async function assign(slot) {
   try {
     const channel = await active(), pairKey = key.value.trim();
-    if (!/^[a-f0-9]{64}$/.test(pairKey)) throw Error('Copie la clé depuis SublyCount (menu Navigateur → Liaison manuelle).');
+    if (!/^[a-f0-9]{64}$/.test(pairKey)) throw Error('Copie la clé depuis SublyCount (Réglages, Dépannage, Copier la clé de liaison manuelle).');
     const { assignments = [] } = await chrome.storage.local.get('assignments');
     await chrome.storage.local.set({ pairKey, assignments: [...assignments.filter(a => a.channel !== channel && a.slot !== slot), { channel, slot }] });
     status.textContent = 'Enregistré pour le compte ' + (slot + 1) + '. Actualise l’onglet Studio si besoin.';

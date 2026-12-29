@@ -1,7 +1,7 @@
 // Détection du compteur d'abonnés en direct de YouTube Studio (lecture seule du texte affiché).
 // Retourne {ok:true,value:"2199"} ou {ok:false,reason:"..."}. Ne lit ni cookie, ni stockage, ni formulaire.
-globalThis.sublycountDetectorVersion='2.20.0';
-globalThis.sublycountLocate=function(navigate=false){return (()=>{
+globalThis.sublycountDetectorVersion='2.21.0';
+globalThis.sublycountLocate=function(){return (()=>{
  // Once identified unambiguously, read the actual DOM nodes independently of
  // their geometry. Never reuse the old number if nodes disappear or URL changes.
  const page=typeof location==='object'?location.href:'';
@@ -65,15 +65,8 @@ globalThis.sublycountLocate=function(navigate=false){return (()=>{
   subscriberView=url.origin==='https://studio.youtube.com'&&Boolean(channel)&&url.searchParams.get('entity_type')==='CHANNEL'&&url.searchParams.get('entity_id')===channel&&url.searchParams.get('explore_type')==='SUBSCRIBERS';
  }catch{}
  const live=headingLive||(subscriberView&&/mise à jour en direct|updating live|updating in real time/i.test(text)&&/abonn[ée]s|subscribers/i.test(text));
- const W=innerWidth>0?innerWidth:1920; // fenêtre réduite ou onglet masqué : innerWidth peut valoir 0
  const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0'};
- if(!live){
-  if(Boolean(navigate)){
-   const button=all.find(e=>visible(e)&&/^(voir le nombre en direct|see live count)$/i.test(normalize(e.innerText||e.textContent||''))&&(e.matches('button,a,[role=button]')||e.closest('button,a,[role=button]')));
-   if(button){(button.closest('button,a,[role=button]')||button).click();return {ok:false,reason:'opening'};}
-  }
-  return {ok:false,reason:'open_live_counter'};
- }
+ if(!live)return {ok:false,reason:'open_live_counter'};
  const candidates=[];
  for(const el of all){
   const value=normalize(el.innerText||el.textContent||'');

@@ -83,7 +83,7 @@ try {
     Lancer $windres @('-DMAIN', '-I.', "-I$build", 'app.rc', "$build/main.res.o")
     Lancer $windres @('-I.', "-I$build", 'app.rc', "$build/host.res.o")
     $plus = @((Env 'APP_FLAGS') -split ' ' | Where-Object { $_ })
-    Lancer $gpp (@('-std=c++17', '-Os', '-fno-exceptions', '-fno-rtti', '-ffunction-sections', '-fdata-sections', '-Wall', '-Wextra', '-Wno-misleading-indentation', '-Wno-missing-field-initializers', '-Wno-cast-function-type', '-municode', '-mwindows', '-static', '-s', "-I$build") + $plus + @('-Wl,--gc-sections,--stack,262144,--dynamicbase,--nxcompat,--high-entropy-va', '-o', "$build/SublyCount.exe", 'main.cpp', "$build/main.res.o", '-lws2_32', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lcomdlg32'))
+    Lancer $gpp (@('-std=c++17', '-Os', '-fno-exceptions', '-fno-rtti', '-ffunction-sections', '-fdata-sections', '-Wall', '-Wextra', '-Wno-misleading-indentation', '-Wno-missing-field-initializers', '-Wno-cast-function-type', '-municode', '-mwindows', '-static', '-s', "-I$build") + $plus + @('-Wl,--gc-sections,--stack,1048576,--dynamicbase,--nxcompat,--high-entropy-va', '-o', "$build/SublyCount.exe", 'main.cpp', "$build/main.res.o", '-lws2_32', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-lcomdlg32'))
     Lancer $gcc @('-Os', '-Wall', '-static', '-s', '-Wl,--gc-sections,--stack,131072,--dynamicbase,--nxcompat', '-o', "$build/sublycount-host.exe", 'host.c', "$build/host.res.o", '-lws2_32')
 } finally { Pop-Location }
 Signer (Join-Path $build 'SublyCount.exe')

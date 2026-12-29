@@ -53,7 +53,7 @@ inline void Json::Write(Str& out) const {
   case Number: out += s; break;
   case String:
    // Le slash des dates reste échappé, comme l'attendent les anciennes versions.
-   if (s.compare(0, 6, "/Date(") == 0) out += "\"\\/" + s.substr(1, s.size() - 2) + "\\/\""; else WriteText(out, s);
+   if (!s.compare(0, 6, "/Date(") && s.size() > 7 && !s.compare(s.size() - 2, 2, ")/")) out += "\"\\/" + s.substr(1, s.size() - 2) + "\\/\""; else WriteText(out, s);
    break;
   case Array: out += '['; for (size_t i = 0; i < a.size(); i++) { if (i) out += ','; a[i].Write(out); } out += ']'; break;
   case Object: out += '{'; for (size_t i = 0; i < o.size(); i++) { if (i) out += ','; WriteText(out, o[i].first); out += ':'; o[i].second.Write(out); } out += '}'; break;
@@ -294,8 +294,6 @@ struct Link {
 };
 
 // ---------------------------------------------------------------- page OBS
-// Le navigateur d'OBS dessine lui-même le nombre : net à toute taille, rien à garder en mémoire ici.
-inline Str NumberSvg(const Str& text, const Str& extra = "") { return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 700 160' width='700' height='160'" + extra + "><text x='350' y='84' text-anchor='middle' dominant-baseline='central' font-family='Segoe UI,sans-serif' font-weight='700' font-size='100' fill='#fff'>" + text + "</text></svg>"; }
 // Chaque chiffre est une colonne qui défile comme dans YouTube Studio : vers le haut pour un abonné de plus, vers le bas pour un de moins.
 inline Str OverlayPage(const Str& mode, const Str& version) {
  bool one = mode == "1" || mode == "2";

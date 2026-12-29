@@ -563,7 +563,7 @@ fn etapes_desinstallation(l: &Lieux, d: &Path, liste: &Liste, t: &mut Travail) -
 
 /// Efface les fichiers connus du logiciel. Un fichier ajouté par l'utilisateur reste, avec son dossier.
 fn effacer_reglages(d: &Path) {
-    let mut noms: Vec<String> = ["session-comptes.json", "extension.json", "bilan-jour.json", "journal.txt", "liaison-locale.txt", "reprise-reglages.txt", "session-comptes.json.tmp", "extension.json.tmp", "bilan-jour.json.tmp", "Images\\compteur-abonnes.png", "native\\com.sublycount.app.json", "native\\com.welloxx.duo.json", "maj\\SublyCountSetup.exe"].iter().map(|s| s.to_string()).collect();
+    let mut noms: Vec<String> = ["session-comptes.json", "extension.json", "bilan-jour.json", "journal.txt", "liaison-locale.txt", "reprise-reglages.txt", "session-comptes.json.tmp", "extension.json.tmp", "bilan-jour.json.tmp", "session-comptes.json.bak", "extension.json.bak", "bilan-jour.json.bak", "session-comptes.json.bak.tmp", "extension.json.bak.tmp", "bilan-jour.json.bak.tmp", "Images\\compteur-abonnes.png", "native\\com.sublycount.app.json", "native\\com.welloxx.duo.json", "maj\\SublyCountSetup.exe"].iter().map(|s| s.to_string()).collect();
     noms.extend(charge::FICHIERS.iter().filter_map(|f| f.nom.strip_prefix("Extension-Chrome-Brave\\")).map(|n| format!("Extension\\{n}")));
     for n in &noms {
         let _ = patienter(|| sans_absence(fs::remove_file(d.join(n))));

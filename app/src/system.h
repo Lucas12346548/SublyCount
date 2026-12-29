@@ -14,7 +14,10 @@ typedef std::wstring Wide;
 
 inline Wide W(const Str& s) { if (s.empty()) return Wide(); int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), 0, 0); Wide r(n, 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &r[0], n); return r; }
 inline Str U(const Wide& s) { if (s.empty()) return Str(); int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), 0, 0, 0, 0); Str r(n, 0); WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), &r[0], n, 0, 0); return r; }
-inline i64 Now() { FILETIME f; GetSystemTimeAsFileTime(&f); return (((i64)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000LL) / 10000; }
+inline i64 Wall() { FILETIME f; GetSystemTimeAsFileTime(&f); return (((i64)f.dwHighDateTime << 32 | f.dwLowDateTime) - 116444736000000000LL) / 10000; }
+// Horloge interne : elle avance toujours, veille comprise, même si Windows change l'heure du PC. Wall donne l'heure affichée.
+inline i64 Now() { static const i64 per = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return (i64)f.QuadPart; }(); LARGE_INTEGER c; QueryPerformanceCounter(&c); i64 ms = c.QuadPart / per * 1000 + c.QuadPart % per * 1000 / per; static const i64 base = Wall() - ms; return base + ms; }
+inline i64 Shown(i64 t) { return t ? t + Wall() - Now() : 0; } // date interne vers heure affichée
 inline SYSTEMTIME LocalOf(i64 ms) { i64 v = ms * 10000 + 116444736000000000LL; FILETIME f{(DWORD)v, (DWORD)(v >> 32)}; SYSTEMTIME u, l; FileTimeToSystemTime(&f, &u); SystemTimeToTzSpecificLocalTime(nullptr, &u, &l); return l; }
 inline Str Clock(i64 ms, bool seconds) { SYSTEMTIME t = LocalOf(ms); char b[16]; if (seconds) snprintf(b, sizeof b, "%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond); else snprintf(b, sizeof b, "%02d:%02d", t.wHour, t.wMinute); return b; }
 inline Str Today() { SYSTEMTIME t; GetLocalTime(&t); char b[40]; snprintf(b, sizeof b, "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); return b; }
@@ -34,7 +37,9 @@ inline bool WriteFileText(const Wide& p, const Str& text) {
  return ok && MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 inline bool SaveJson(const Wide& p, const Json& j) { return WriteFileText(p, j.ToText()); }
-inline bool LoadJson(const Wide& p, Json& j) { Str t; return ReadFileText(p, t) && ParseJson(t, j); }
+// Fichier abîmé, par exemple après une coupure de courant : la copie du dernier démarrage prend sa place.
+inline bool LoadJson(const Wide& p, Json& j) { Str t; return (ReadFileText(p, t) && ParseJson(t, j)) || (ReadFileText(p + L".bak", t) && ParseJson(t, j)); }
+inline void Backup(const Wide& p) { Str a, b; Json j; if (ReadFileText(p, a) && ParseJson(a, j) && !(ReadFileText(p + L".bak", b) && a == b)) WriteFileText(p + L".bak", a); }
 template <class F> void Each(const Wide& folder, F f) { WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW((folder + L"\\*").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return; do if (wcscmp(d.cFileName, L".") && wcscmp(d.cFileName, L"..")) f(d); while (FindNextFileW(h, &d)); FindClose(h); }
 
 struct Paths { Wide local, data, old, base; };
@@ -59,12 +64,12 @@ inline Str RandomHex(int bytes) { static const char* h = "0123456789abcdef"; BYT
 inline Str LocalKey() { Wide f = P().data + L"\\liaison-locale.txt"; Str k; if (ReadFileText(f, k)) { while (!k.empty() && (unsigned char)k.back() <= 32) k.pop_back(); if (HexText(k, 64)) return k; } k = RandomHex(32); WriteFileText(f, k); return k; }
 
 // ---------------------------------------------------------------- extension et relais
-inline void SyncExtension(const Wide& data) {
- Wide from = P().base + L"\\Extension-Chrome-Brave", to = data + L"\\Extension"; if (!IsFolder(from)) return; MakeFolder(to);
+inline bool SyncExtension(const Wide& data) {
+ Wide from = P().base + L"\\Extension-Chrome-Brave", to = data + L"\\Extension"; if (!IsFolder(from)) return false; MakeFolder(to); bool ok = true;
  Each(from, [&](const WIN32_FIND_DATAW& d) {
   if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return; Wide n = d.cFileName; if (n.size() > 4 && n.substr(n.size() - 4) == L".txt") return;
-  Str a, b; if (!ReadFileText(from + L"\\" + n, a)) return; if (ReadFileText(to + L"\\" + n, b) && a == b) return; CopyFileW((from + L"\\" + n).c_str(), (to + L"\\" + n).c_str(), FALSE);
- });
+  Str a, b; if (!ReadFileText(from + L"\\" + n, a)) { ok = false; return; } if (ReadFileText(to + L"\\" + n, b) && a == b) return; if (!CopyFileW((from + L"\\" + n).c_str(), (to + L"\\" + n).c_str(), FALSE)) ok = false;
+ }); return ok;
 }
 inline bool RegisterHost(const char* name) {
  Wide host = P().base + L"\\sublycount-host.exe"; if (!Exists(host)) return false;
@@ -154,7 +159,7 @@ struct Server {
   HANDLE t = CreateThread(nullptr, 64 << 10, [](void* p) -> DWORD { ((Server*)p)->Loop(); return 0; }, this, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr); if (t) CloseHandle(t); return t != nullptr;
  }
  void Ring() { if (bell != INVALID_SOCKET) sendto(bell, "!", 1, 0, (sockaddr*)&bellAt, sizeof bellAt); }
- Str State() { EnterCriticalSection(lock); Str t = "{\"version\":\"" + link->appVersion + "\",\"live\":" + Str(live ? "true" : "false") + ",\"ready\":[" + (ready[0] ? "true," : "false,") + (ready[1] ? "true" : "false") + "],\"text\":[\"" + text[0] + "\",\"" + text[1] + "\"],\"revision\":[\"" + text[0] + "\",\"" + text[1] + "\"]}"; LeaveCriticalSection(lock); return t; }
+ Str State() { EnterCriticalSection(lock); Str t = "{\"version\":\"" + link->appVersion + "\",\"live\":" + Str(live ? "true" : "false") + ",\"ready\":[" + (ready[0] ? "true," : "false,") + (ready[1] ? "true" : "false") + "],\"text\":[\"" + text[0] + "\",\"" + text[1] + "\"]}"; LeaveCriticalSection(lock); return t; }
  // N'écrit que si l'état a changé depuis la dernière fois.
  void Push(Conn& k, const Str& now) { if (k.sent == now) return; Str m = "data: " + now + "\n\n"; if (send(k.s, m.data(), (int)m.size(), 0) == (int)m.size()) k.sent = now; else Close(k); }
  void Close(Conn& k) { closesocket(k.s); k = Conn(); }
@@ -195,7 +200,7 @@ struct Server {
    bool ext = ExtensionOrigin(origin), native = path == "/native"; if (ext) cors = "Access-Control-Allow-Origin: " + origin + "\r\n";
    if (method == "OPTIONS") { out = ext && (path == "/ingest" || path == "/bridge") ? Reply("204 No Content", "text/plain", "", cors + "Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n") : Reply("403 Forbidden", "text/plain", ""); return true; }
    if (!native && path != "/ingest" && path != "/bridge") { out = Reply("404 Not Found", "text/plain", ""); return true; }
-   Str auth = Header(head, "Authorization"), from = Header(head, "X-SublyCount-Origin"); if (from.empty()) from = Header(head, "X-Welloxx-Origin"); // relais de l'ancienne version encore lancé
+   Str auth = Header(head, "Authorization"), from = Header(head, "X-SublyCount-Origin");
    // Une page web ne peut pas utiliser /native : elle envoie toujours Origin.
    if ((native && !origin.empty()) || (!native && !origin.empty() && !ext) || (native && !ExtensionOrigin(from))) { out = Reply("403 Forbidden", "text/plain", ""); return true; }
    if (auth.compare(0, 7, "Bearer ") || !SameSecret(key, auth.substr(7))) { out = Reply("401 Unauthorized", "text/plain", "", cors); return true; }
@@ -215,11 +220,7 @@ struct Server {
    return true;
   }
   if (method != "GET") { out = Reply("405 Method Not Allowed", "text/plain", ""); return true; }
-  if (path == "/state") {
-   out = Reply("200 OK", "application/json", State()); return true;
-  }
-  // Une source OBS restée ouverte depuis la 1.30 demande encore ces images.
-  if (path == "/frame1.png" || path == "/frame2.png") { EnterCriticalSection(lock); int i = path[6] - '1'; Str t = live && ready[i] ? text[i] : ""; LeaveCriticalSection(lock); out = t.empty() ? Reply("404 Not Found", "text/plain", "") : Reply("200 OK", "image/svg+xml", NumberSvg(t)); return true; }
+  if (path == "/state") { out = Reply("200 OK", "application/json", State()); return true; }
   for (auto p : {"/overlay", "/scene", "/duo", "/short", "/1", "/2"}) if (path == p) { out = Reply("200 OK", "text/html; charset=utf-8", OverlayPage(path.substr(1), link->appVersion)); return true; }
   out = Reply("404 Not Found", "text/plain", ""); return true;
  }

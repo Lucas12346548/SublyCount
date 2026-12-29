@@ -8,6 +8,21 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.49.0
+### Corrections de bugs
+- Appuis répétés : la même fenêtre pouvait s'ouvrir plusieurs fois l'une sur l'autre et garder de la mémoire.
+- Lancements répétés : plusieurs clics sur l'icône laissaient des copies cachées du logiciel pendant 8 secondes.
+- Compte déconnecté : une minute après, sa page YouTube Studio revenait toute seule en onglet épinglé dans le navigateur. Elle ne revient plus.
+- Heure du PC corrigée en arrière : le nombre restait bloqué jusqu'à ce que l'heure soit rattrapée. Il suit maintenant tout de suite.
+- Coupure de courant : un fichier de réglages abîmé faisait perdre les comptes liés. SublyCount reprend sa copie du dernier démarrage.
+- Changement de chaîne : le nombre de l'ancienne chaîne restait affiché en attendant celui de la nouvelle.
+- Mise à jour de l'extension : elle pouvait se recharger avant la fin de la copie de ses fichiers, puis garder l'ancienne version.
+### Performances
+- OBS plus rapide : le dernier nombre connu s'affiche dès le lancement, sans attendre YouTube Studio.
+- Fermer puis relancer : le logiciel s'ouvre tout de suite, sans attendre la fin de la fermeture.
+- Page rouverte : elle entre dans le logiciel dès qu'elle apparaît.
+- Recherche de mise à jour : elle se refait toutes les 6 heures si le logiciel reste ouvert.
+
 ## Version 1.48.0
 ### Nouveautés
 - Notes de mise à jour : après une mise à jour, une petite fenêtre présente ce qui a changé. Elle s'affiche une seule fois par version.

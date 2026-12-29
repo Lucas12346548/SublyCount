@@ -5,7 +5,7 @@
  function read(){
   pending=false;
   try{
-   const r=typeof globalThis.sublycountLocate==='function'?globalThis.sublycountLocate(false):null;
+   const r=typeof globalThis.sublycountLocate==='function'?globalThis.sublycountLocate():null;
    if(!r||!r.ok||r.value===last)return;
    last=r.value;
    chrome.runtime.sendMessage({type:'counter-changed'}).catch(()=>{last=null;});

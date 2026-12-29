@@ -5,7 +5,7 @@
 #include <cmath>
 enum : COLORREF { Back = RGB(15, 15, 15), Card = RGB(28, 28, 28), Text = RGB(241, 241, 241), Muted = RGB(170, 170, 170), Red = RGB(255, 0, 51), Amber = RGB(255, 190, 60), Green = RGB(62, 207, 112), Gray = RGB(42, 42, 42) };
 enum Kind : unsigned char { Label, Button, Box, Stat, Number, Logo, Switch, Picture, Cross, Row };
-enum : unsigned { Center = 1, Wrap = 2, Bold = 4, Primary = 8, Off = 16, OnCard = 32 };
+enum : unsigned { Center = 1, Wrap = 2, Bold = 4, Primary = 8, OnCard = 16 };
 struct Item { Kind kind; RECT r; Str text; int size = 13; COLORREF color = Text; unsigned flags = 0; int id = 0; bool operator==(const Item& o) const { return kind == o.kind && EqualRect(&r, &o.r) && text == o.text && size == o.size && color == o.color && flags == o.flags && id == o.id; } };
 inline RECT Rc(int x, int y, int w, int h) { return {x, y, x + w, y + h}; }
 
@@ -69,19 +69,22 @@ struct Screen {
  std::vector<Item> top; bool modal = false; std::function<void(Canvas&)> over; std::function<bool(UINT, WPARAM, LPARAM)> first; // panneau posé sur l'écran : ses éléments, son dessin, ses messages
  std::vector<Item>& Active() { return modal ? top : items; }
  Rolling number; const BYTE* icons = nullptr; const BYTE* logo = nullptr; int logoSize = 0; std::vector<BYTE> picture; int pw = 0, ph = 0; std::function<void(int)> click;
+ // Une action à la fois : un double appui, ou un appui reçu pendant qu'une autre fenêtre est ouverte, ne la lance pas deux fois.
+ bool busy = false;
+ void Act(int id) { if (!click || busy || !IsWindowEnabled(h)) return; busy = true; click(id); busy = false; }
  void Put(std::vector<Item>& next) {
   if (next == items) return; size_t n = std::max(items.size(), next.size());
   for (size_t i = 0; i < n; i++) { bool a = i < items.size(), b = i < next.size(); if (a && b && items[i] == next[i]) continue; if (a) InvalidateRect(h, &items[i].r, FALSE); if (b) InvalidateRect(h, &next[i].r, FALSE); }
   items.swap(next); items.shrink_to_fit();
  }
- Item* At(int x, int y) { auto& list = Active(); for (size_t i = list.size(); i-- > 0;) { auto& t = list[i]; if (t.id && !(t.flags & Off) && x >= t.r.left && x < t.r.right && y >= t.r.top && y < t.r.bottom) return &t; } return nullptr; }
+ Item* At(int x, int y) { auto& list = Active(); for (size_t i = list.size(); i-- > 0;) { auto& t = list[i]; if (t.id && x >= t.r.left && x < t.r.right && y >= t.r.top && y < t.r.bottom) return &t; } return nullptr; }
  void Redraw(int id) { for (auto& t : Active()) if (t.id == id && id) InvalidateRect(h, &t.r, FALSE); }
  void RedrawNumber() { for (auto& t : items) if (t.kind == Number) InvalidateRect(h, &t.r, FALSE); }
  void Draw(Canvas& c, const Item& t) {
-    int height = t.r.bottom - t.r.top; bool off = t.flags & Off, over = t.id && t.id == hot && !off;
+    int height = t.r.bottom - t.r.top; bool over = t.id && t.id == hot;
     switch (t.kind) {
      case Label: c.Write(t.text, t.r, t.size, t.flags & Bold, t.color, (t.flags & Center ? DT_CENTER : DT_LEFT) | (t.flags & Wrap ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)); break;
-     case Button: { bool p = t.flags & Primary; COLORREF f = off ? RGB(30, 30, 30) : p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, 18, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, std::min(16.f, (height - 4) / 2.f), f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, std::min(18.f, (height - 2) / 2.f), f); } c.Write(t.text, t.r, t.size, true, off ? RGB(110, 110, 110) : RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
+     case Button: { bool p = t.flags & Primary; COLORREF f = p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, 18, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, std::min(16.f, (height - 4) / 2.f), f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, std::min(18.f, (height - 2) / 2.f), f); } c.Write(t.text, t.r, t.size, true, RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
      case Box: c.Round(t.r, 12, t.color); break;
      case Stat: { c.Round(t.r, 12, Card); size_t a = t.text.find('\n'), b = t.text.find('\n', a + 1); int l = t.r.left + 16, w = t.r.right - t.r.left - 28; c.Write(t.text.substr(0, a), Rc(l, t.r.top + 11, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); c.Write(t.text.substr(a + 1, b - a - 1), Rc(l, t.r.top + 31, w, 36), b - a > 17 ? 19 : 26, true, t.color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); c.Write(t.text.substr(b + 1), Rc(l, t.r.top + 70, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); break; }
      case Number: number.Paint(c, t.r); break;
@@ -89,7 +92,7 @@ struct Screen {
      case Picture: c.Round(t.r, 8, RGB(70, 70, 70)); if (!picture.empty()) c.Pixels(picture.data(), pw, ph, t.r.left, t.r.top); break;
      case Cross: { if (over || (keys && focus == t.id)) c.Round(t.r, height / 2.f, keys && focus == t.id ? RGB(90, 90, 90) : RGB(58, 58, 58)); if (icons) c.Mask(icons + 5 * 324, 18, (t.r.left + t.r.right) / 2 - 9, (t.r.top + t.r.bottom) / 2 - 9, over ? Text : Muted); break; }
      case Row: break; // dessinée par le panneau
-     case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) { RECT r = t.r; InflateRect(&r, 0, 0); c.Round(r, height / 2.f, Text); } RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
+     case Switch: { bool on = t.size; COLORREF f = on ? RGB(230, 0, 46) : over ? RGB(90, 90, 90) : RGB(74, 74, 74); if (keys && focus == t.id) c.Round(t.r, height / 2.f, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, (height - 4) / 2.f, f); int d = height - 10, X = on ? r.right - 3 - d : r.left + 3; c.Round(Rc(X, t.r.top + 5, d, d), d / 2.f, RGB(255, 255, 255)); break; }
     }
  }
  void Paint() {
@@ -102,7 +105,7 @@ struct Screen {
   }
   EndPaint(h, &ps);
  }
- void Next(bool back) { std::vector<int> ids; for (auto& t : Active()) if (t.id && !(t.flags & Off)) ids.push_back(t.id); if (ids.empty()) return; int at = -1; for (size_t i = 0; i < ids.size(); i++) if (ids[i] == focus) at = (int)i; int old = focus, n = (int)ids.size(); focus = ids[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n]; keys = true; Redraw(old); Redraw(focus); }
+ void Next(bool back) { std::vector<int> ids; for (auto& t : Active()) if (t.id) ids.push_back(t.id); if (ids.empty()) return; int at = -1; for (size_t i = 0; i < ids.size(); i++) if (ids[i] == focus) at = (int)i; int old = focus, n = (int)ids.size(); focus = ids[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n]; keys = true; Redraw(old); Redraw(focus); }
  // Vrai si le message est entièrement traité.
  bool Handle(UINT m, WPARAM wp, LPARAM lp) {
   if (modal && first && first(m, wp, lp)) return true;
@@ -113,8 +116,8 @@ struct Screen {
    case WM_MOUSEMOVE: { Item* t = At(x, y); int id = t ? t->id : 0; if (id != hot) { int old = hot; hot = id; Redraw(old); Redraw(id); if (id) { TRACKMOUSEEVENT e{sizeof e, TME_LEAVE, h, 0}; TrackMouseEvent(&e); } } return true; }
    case WM_MOUSELEAVE: { int old = hot; hot = 0; Redraw(old); return true; }
    case WM_LBUTTONDOWN: { Item* t = At(x, y); pressed = t ? t->id : 0; if (keys) { keys = false; Redraw(focus); } SetFocus(h); if (pressed) SetCapture(h); return true; }
-   case WM_LBUTTONUP: { int was = pressed; pressed = 0; if (GetCapture() == h) ReleaseCapture(); Item* t = At(x, y); if (was && t && t->id == was) { focus = was; if (click) click(was); } return true; }
-   case WM_KEYDOWN: if (wp == VK_TAB) { Next(GetKeyState(VK_SHIFT) < 0); return true; } if ((wp == VK_RETURN || wp == VK_SPACE) && keys && focus) { for (auto& t : Active()) if (t.id == focus && !(t.flags & Off)) { int id = focus; if (click) click(id); break; } return true; } return false;
+   case WM_LBUTTONUP: { int was = pressed; pressed = 0; if (GetCapture() == h) ReleaseCapture(); Item* t = At(x, y); if (was && t && t->id == was) { focus = was; Act(was); } return true; }
+   case WM_KEYDOWN: if (wp == VK_TAB) { Next(GetKeyState(VK_SHIFT) < 0); return true; } if ((wp == VK_RETURN || wp == VK_SPACE) && keys && focus) { for (auto& t : Active()) if (t.id == focus) { Act(focus); break; } return true; } return false;
    case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT && (HWND)wp == h) { POINT p; GetCursorPos(&p); ScreenToClient(h, &p); SetCursor(LoadCursor(nullptr, At(p.x, p.y) ? IDC_HAND : IDC_ARROW)); return true; } return false;
   }
   return false;
@@ -157,7 +160,7 @@ struct Dialog : Screen {
    if (GetMessageW(&m, nullptr, 0, 0) <= 0) { quit = true; break; }
    if (m.message == WM_KEYDOWN && (m.hwnd == h || IsChild(h, m.hwnd))) {
     if (m.wParam == VK_ESCAPE) { done = true; continue; }
-    if (m.wParam == VK_RETURN && !keys && enter && click) { click(enter); continue; }
+    if (m.wParam == VK_RETURN && !keys && enter) { Act(enter); continue; }
     if (m.wParam == VK_TAB && m.hwnd != h) { size_t i = 0; while (i < fields.size() && fields[i] != m.hwnd) i++; if (GetKeyState(VK_SHIFT) >= 0 && i + 1 < fields.size()) SetFocus(fields[i + 1]); else { SetFocus(h); focus = 0; Next(false); } continue; }
    }
    TranslateMessage(&m); DispatchMessageW(&m);
