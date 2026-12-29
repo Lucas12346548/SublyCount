@@ -35,8 +35,8 @@ struct NotesPanel {
  void Place() {
   std::vector<Item>& t = ui->top; t.clear(); int y = card.bottom - 50;
   if (history) for (auto& l : lines) if (l.kind == -2) { RECT r = Rc(view.left - 8, view.top + l.y - (int)scroll, view.right - view.left + 8, l.h), x; if (!IntersectRect(&x, &r, &view)) SetRectEmpty(&x); x.left = IsRectEmpty(&x) ? 0 : r.left; t.push_back({Row, x, "", 0, Text, 0, IdRow + l.version}); }
-  if (!history) t.push_back(Btn(IdHistory, card.left + Side, y, 206, 34, "Historique des mises à jour", OnCard));
-  t.push_back(Btn(IdOk, card.right - Side - 140, y, 140, 34, history ? "Fermer" : "J'ai compris", Primary)); t.back().size = 14; t.push_back({Cross, Rc(card.right - 50, card.top + 20, 32, 32), "", 0, Text, 0, IdClose});
+  if (!history) t.push_back(Btn(IdHistory, card.left + Side, y, 222, 34, "Historique des mises à jour", OnCard));
+  t.push_back(Btn(IdOk, card.right - Side - 140, y, 140, 34, history ? "Fermer" : "J'ai compris", Primary)); t.push_back({Cross, Rc(card.right - 50, card.top + 20, 32, 32), "", 0, Text, 0, IdClose});
  }
 
  // ---- dessin

@@ -8,6 +8,15 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.52.0
+### Performances
+- Dessin de la fenêtre : les cases, les boutons et les panneaux se remplissent par lignes entières. Les réglages et les notes de version s'affichent avec bien moins de calcul.
+### Interface
+- Boutons : tous carrés avec des coins arrondis, la même forme partout, aussi dans la fenêtre de l'extension.
+- Compte 1 et Compte 2 : réunis dans un seul bloc, le compte affiché est en rouge.
+- Texte des boutons : un peu plus grand.
+- Fenêtre « Extension du navigateur » : plus haute, le texte a la place de s'afficher en entier.
+
 ## Version 1.51.0
 ### Améliorations
 - Dernier abonné : le logiciel lit la liste complète de YouTube Studio, avec la date de chaque abonné, et prend le plus récent.

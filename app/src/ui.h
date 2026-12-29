@@ -12,6 +12,9 @@ inline RECT Rc(int x, int y, int w, int h) { return {x, y, x + w, y + h}; }
 struct Fonts { struct F { int size; bool bold; HFONT h; }; std::vector<F> list; HFONT Get(int size, bool bold) { for (auto& f : list) if (f.size == size && f.bold == bold) return f.h; HFONT h = CreateFontW(-size, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, size > 40 ? ANTIALIASED_QUALITY : CLEARTYPE_QUALITY, 0, L"Segoe UI"); if (list.size() > 12) { DeleteObject(list[0].h); list.erase(list.begin()); } list.push_back({size, bold, h}); return h; } };
 inline Fonts& AllFonts() { static Fonts f; return f; }
 
+// Boutons carrés aux coins arrondis, la même courbe partout, selon leur hauteur.
+inline float Corner(int height) { return std::min(14.f, height * .28f); }
+
 struct Canvas {
  HDC dc; HBITMAP bmp; HGDIOBJ old; DWORD* px; RECT area, box; int w, h; // box : partie où le dessin est permis
  Canvas(HDC target, RECT a) : area(a), box(a), w(a.right - a.left), h(a.bottom - a.top) { BITMAPINFO i{}; i.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; dc = CreateCompatibleDC(target); bmp = CreateDIBSection(target, &i, DIB_RGB_COLORS, (void**)&px, nullptr, 0); old = SelectObject(dc, bmp); SetWindowOrgEx(dc, a.left, a.top, nullptr); SetBkMode(dc, TRANSPARENT); }
@@ -19,12 +22,13 @@ struct Canvas {
  ~Canvas() { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); }
  static DWORD Mix(DWORD b, COLORREF c, int a) { int r = b >> 16 & 255, g = b >> 8 & 255, l = b & 255; return (r + (GetRValue(c) - r) * a / 255) << 16 | (g + (GetGValue(c) - g) * a / 255) << 8 | (l + (GetBValue(c) - l) * a / 255); }
  void Fill(RECT r, COLORREF c) { RECT x; if (!IntersectRect(&x, &r, &box)) return; GdiFlush(); DWORD v = GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c); for (int y = x.top; y < x.bottom; y++) std::fill_n(px + (y - area.top) * w + x.left - area.left, x.right - x.left, v); }
+ // Seuls les quatre coins se calculent point par point. Le reste se remplit par lignes entières.
  void Round(RECT r, float radius, COLORREF c) {
-  RECT x; if (!IntersectRect(&x, &r, &box)) return; GdiFlush();
-  for (int y = x.top; y < x.bottom; y++) for (int X = x.left; X < x.right; X++) {
-   float dx = std::max({r.left + radius - (X + .5f), X + .5f - (r.right - radius), 0.f}), dy = std::max({r.top + radius - (y + .5f), y + .5f - (r.bottom - radius), 0.f});
-   int a = 255; if (dx > 0 && dy > 0) { float d = radius - std::sqrt(dx * dx + dy * dy) + .5f; a = d <= 0 ? 0 : d >= 1 ? 255 : (int)(d * 255); }
-   if (a) { DWORD& p = px[(y - area.top) * w + X - area.left]; p = Mix(p, c, a); }
+  RECT x; if (!IntersectRect(&x, &r, &box)) return; GdiFlush(); int k = (int)std::ceil(radius); DWORD v = GetRValue(c) << 16 | GetGValue(c) << 8 | GetBValue(c);
+  for (int y = x.top; y < x.bottom; y++) {
+   DWORD* line = px + (y - area.top) * w - area.left; float dy = std::max(r.top + radius - (y + .5f), y + .5f - (r.bottom - radius)); if (dy <= 0) { std::fill(line + x.left, line + x.right, v); continue; }
+   int a = std::min<int>(x.right, std::max<int>(x.left, r.left + k)), b = std::max<int>(a, std::min<int>(x.right, r.right - k)); std::fill(line + a, line + b, v);
+   for (int X = x.left; X < x.right; X++) { if (X == a) X = b; if (X >= x.right) break; float dx = std::max({r.left + radius - (X + .5f), X + .5f - (r.right - radius), 0.f}), d = dx > 0 ? radius - std::sqrt(dx * dx + dy * dy) + .5f : 1; if (d >= 1) line[X] = v; else if (d > 0) line[X] = Mix(line[X], c, (int)(d * 255)); }
   }
  }
  // Halo dessiné sur le fond uni, avant les chiffres. Les teintes sont calculées une fois par image, pas une fois par point.
@@ -84,7 +88,7 @@ struct Screen {
     int height = t.r.bottom - t.r.top; bool over = t.id && t.id == hot;
     switch (t.kind) {
      case Label: c.Write(t.text, t.r, t.size, t.flags & Bold, t.color, (t.flags & Center ? DT_CENTER : DT_LEFT) | (t.flags & Wrap ? DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)); break;
-     case Button: { bool p = t.flags & Primary; COLORREF f = p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, 18, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, std::min(16.f, (height - 4) / 2.f), f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, std::min(18.f, (height - 2) / 2.f), f); } c.Write(t.text, t.r, t.size, true, RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
+     case Button: { bool p = t.flags & Primary; COLORREF f = p ? over ? RGB(255, 45, 85) : RGB(230, 0, 46) : over ? RGB(62, 62, 62) : t.flags & OnCard ? RGB(52, 52, 52) : Gray; if (keys && focus == t.id) { c.Round(t.r, Corner(height) + 1, Text); RECT r = t.r; InflateRect(&r, -2, -2); c.Round(r, Corner(height) - 1, f); } else { RECT r = t.r; InflateRect(&r, -1, -1); c.Round(r, Corner(height), f); } c.Write(t.text, t.r, t.size, true, RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); break; }
      case Box: c.Round(t.r, t.size > 13 ? std::min(t.size * 1.f, height / 2.f) : 12.f, t.color); break;
      case Stat: { c.Round(t.r, 12, Card); size_t a = t.text.find('\n'), b = t.text.find('\n', a + 1); int l = t.r.left + 16, w = t.r.right - t.r.left - 28; c.Write(t.text.substr(0, a), Rc(l, t.r.top + 11, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); c.Write(t.text.substr(a + 1, b - a - 1), Rc(l, t.r.top + 31, w, 36), b - a > 17 ? 19 : 26, true, t.color, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); c.Write(t.text.substr(b + 1), Rc(l, t.r.top + 70, w, 20), 13, false, Muted, DT_SINGLELINE | DT_END_ELLIPSIS); break; }
      case Number: number.Paint(c, t.r); break;
@@ -124,7 +128,7 @@ struct Screen {
  }
 };
 inline Item Txt(int x, int y, int w, int h, const Str& t, int size = 13, COLORREF c = Text, unsigned f = 0) { return {Label, Rc(x, y, w, h), t, size, c, f, 0}; }
-inline Item Btn(int id, int x, int y, int w, int h, const Str& t, unsigned f = 0) { return {Button, Rc(x, y, w, h), t, f & Primary ? 16 : 13, Text, f, id}; }
+inline Item Btn(int id, int x, int y, int w, int h, const Str& t, unsigned f = 0) { return {Button, Rc(x, y, w, h), t, h >= 44 ? 16 : 14, Text, f, id}; }
 
 inline void DarkTitle(HWND h) { static auto set = (HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD))(void*)GetProcAddress(LoadLibraryW(L"dwmapi.dll"), "DwmSetWindowAttribute"); BOOL on = TRUE; if (set) set(h, 20, &on, sizeof on); }
 inline void TrimMemory() { SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1); }
