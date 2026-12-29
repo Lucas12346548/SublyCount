@@ -55,7 +55,10 @@ D = ouvrir(); verifier(bool(D), "la fenêtre de connexion s'ouvre"); ferme(D); a
 for _ in range(15): ferme(ouvrir())
 apres = etat(p.pid)["gdi"]; verifier(apres - avant < 6, f"fenêtre de connexion ouverte 15 fois : images {avant} -> {apres}")
 D = ouvrir(); r = w.RECT(); U.GetClientRect(D, ctypes.byref(r)); bas = r.bottom - 226; subprocess.run(["powershell", "-NoProfile", "-c", f"Set-Clipboard https://studio.youtube.com/channel/{CH[0]}/analytics"])
-appui(D, 400, 160); photo_c = lambda n: (U.ClientToScreen(D, ctypes.byref(q := w.POINT(0, 0))), ImageGrab.grab((q.x, q.y, q.x + r.right, q.y + r.bottom)).save(S / f"{n}.png")); photo_c("15_connexion_choix"); appui(D, 150, 160); appui(D, 508, bas + 72); photo_c("16_connexion"); appui(D, 480, bas + 189); time.sleep(2)
+appui(D, 400, 160); photo_c = lambda n: (U.ClientToScreen(D, ctypes.byref(q := w.POINT(0, 0))), ImageGrab.grab((q.x, q.y, q.x + r.right, q.y + r.bottom)).save(S / f"{n}.png")); photo_c("15_connexion_choix"); appui(D, 150, 160); C = D; appui(C, 487, bas + 122)
+D = U.FindWindowW("SublyCountDialog", "Comment faire"); verifier(bool(D), "Comment faire s'ouvre"); r = w.RECT(); U.GetClientRect(D, ctypes.byref(r)); photo_c("17_comment_faire"); appui(D, 638, 378); verifier(not U.FindWindowW("SublyCountDialog", "Comment faire") and U.IsWindowEnabled(C), "Comment faire se ferme et rend la main"); D = C; U.GetClientRect(D, ctypes.byref(r))
+long = U.SendMessageW(U.FindWindowExW(D, None, "EDIT", None), 0x0E, 0, 0); verifier(long == len(f"https://studio.youtube.com/channel/{CH[0]}/analytics"), "Coller le lien remplit le champ")
+photo_c("16_connexion"); appui(D, 480, bas + 189); time.sleep(2)
 verifier(not U.FindWindowW("SublyCountDialog", None) and compte1().get("External") is True and "brave" in compte1().get("BrowserExecutable", "").lower(), "compte connecté avec le navigateur choisi"); verifier(CH[0] in (DATA / "extension.json").read_text(encoding="utf-8"), "lien collé, chaîne reconnue")
 verifier(attendre_pages(), "la page du navigateur choisi s'ouvre"); subprocess.run(["taskkill", "/f", "/im", "brave.exe"], capture_output=True)  # faux navigateur ouvert exprès, sans extension pour le gérer
 fermer(p); time.sleep(3)

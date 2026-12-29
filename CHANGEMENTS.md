@@ -8,6 +8,10 @@ Une modification : "- Titre : explication".
 Les tests refusent la publication si le format est faux ou si la version du fichier VERSION manque.
 -->
 
+## Version 1.54.0
+### Nouveautés
+- Bouton « Comment faire ? » : dans la fenêtre de connexion, il montre en trois étapes et en images où trouver ton lien YouTube Studio, puis il le colle.
+
 ## Version 1.53.0
 ### Interface
 - Fenêtre de connexion : refaite avec des cartes arrondies. Chaque navigateur a son icône et se choisit d'un clic, et un bouton colle le lien de ta page YouTube Studio.

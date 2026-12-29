@@ -56,6 +56,10 @@ Clique sur "Connecter mon compte Google", puis choisis le navigateur où tu es d
 
 <img src="images/accueil.png" width="49%" alt="Premier lancement du logiciel"> <img src="images/connexion.png" width="49%" alt="Choix du navigateur et de la chaîne">
 
+Le lien YouTube Studio est facultatif. Le bouton "Comment faire ?" montre où le trouver.
+
+<img src="images/comment-faire.png" width="780" alt="Trouver le lien YouTube Studio en trois étapes">
+
 ### 3. Ajouter l'extension
 
 Clique sur "Installer l'extension". Le logiciel t'indique les trois étapes, à faire une seule fois.
