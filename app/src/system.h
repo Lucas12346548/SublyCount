@@ -152,7 +152,9 @@ struct Server {
   WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return false;
   listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP); int one = 1; setsockopt(listener, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (char*)&one, 4);
   sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = htons(Port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  if (bind(listener, (sockaddr*)&a, sizeof a) || ::listen(listener, 16)) { closesocket(listener); return false; }
+  // Relancé juste après sa fermeture : le port de l'autre peut rester pris un court instant. Il est redemandé pendant 1,5 seconde.
+  bool taken = bind(listener, (sockaddr*)&a, sizeof a); for (int k = 0; taken && k < 60; k++) { int e = WSAGetLastError(); if (e != WSAEADDRINUSE && e != WSAEACCES) break; Sleep(25); taken = bind(listener, (sockaddr*)&a, sizeof a); }
+  if (taken || ::listen(listener, 16)) { closesocket(listener); return false; }
   u_long nb = 1; ioctlsocket(listener, FIONBIO, &nb);
   // La sonnette : un octet envoyé à soi-même réveille le fil du serveur quand un nombre change. Aucune attente active.
   bell = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); bellAt = a; bellAt.sin_port = 0; int z = sizeof bellAt; if (bind(bell, (sockaddr*)&bellAt, sizeof bellAt) || getsockname(bell, (sockaddr*)&bellAt, &z)) { closesocket(bell); closesocket(listener); return false; } ioctlsocket(bell, FIONBIO, &nb);

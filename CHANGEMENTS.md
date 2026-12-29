@@ -9,6 +9,8 @@ Les tests refusent la publication si le format est faux ou si la version du fich
 -->
 
 ## Version 1.52.0
+### Corrections de bugs
+- Fermer puis relancer aussitôt : le port d'OBS pouvait être encore pris, et OBS ne recevait plus rien. Le logiciel le redemande maintenant tout seul.
 ### Performances
 - Dessin de la fenêtre : les cases, les boutons et les panneaux se remplissent par lignes entières. Les réglages et les notes de version s'affichent avec bien moins de calcul.
 ### Interface

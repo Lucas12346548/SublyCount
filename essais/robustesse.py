@@ -35,6 +35,9 @@ else:
 
     U.PostMessageW(fenetre(), 0x10, 0, 0); time.sleep(.15); q, vis, serveur = lancer(); time.sleep(4); verifier(len(pids("SublyCount.exe")) == 1 and state() is not None, f"fermé puis relancé aussitôt : fenêtre en {round(vis or 0)} ms, serveur en {round(serveur or 0)} ms"); x.finir(); fermer(q); time.sleep(2)
 
+    tenu = socket.socket(); tenu.setsockopt(socket.SOL_SOCKET, -5, 1); tenu.bind(("127.0.0.1", 18765)); tenu.listen(1); threading.Timer(.7, tenu.close).start()  # -5 : SO_EXCLUSIVEADDRUSE
+    p, *_ = lancer(); verifier((state() or {}).get("live") is True, "port encore pris au lancement : le serveur démarre dès qu'il se libère"); fermer(p); time.sleep(2)
+
     bon = SESSION.read_bytes(); SESSION.write_bytes(b"\0" * len(bon)); p, *_ = lancer(); time.sleep(1); verifier(bool((state() or {}).get("ready", [0])[0]), "réglages abîmés par une coupure : les comptes reviennent"); fermer(p); time.sleep(2)
     remettre()
 
